@@ -5,10 +5,12 @@ import { createWorkflowPatch } from '../src/create.mjs';
 import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
+import { formatStatus, readStatus } from '../src/status.mjs';
 
 const usage = `Usage: missedcheck <command> [checkout] [options]
 
 Commands:
+  status   Say what protects this repository, what does not, and what to do next
   audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
   hook     Print a patch that makes Claude Code run your checks before it finishes
@@ -25,7 +27,7 @@ Options:
   --finish <command>   Check that must pass before the agent finishes (repeatable)
   --edit <command>     Check to run on each edited file; the path is added at the end
   --keep-existing      Keep a finish hook the repository already has
-  --json               Print the audit as JSON
+  --json               Print the audit or status as JSON
   --help               Show this help
 
 Exit codes: 0 done, 1 error, 2 a maintainer decision is needed
@@ -50,8 +52,8 @@ function main() {
   });
   if (values.help) return process.stdout.write(usage);
   const [command, directory = '.', ...extra] = positionals;
-  if (!['audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
-  if (values.json && command !== 'audit') throw new Error('--json only applies to audit');
+  if (!['status', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (values.json && !['audit', 'status'].includes(command)) throw new Error('--json only applies to audit and status');
   if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
   if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
   if ((values['no-other-tests'] || values.before || values.run) && !values.create) throw new Error('--no-other-tests, --before, and --run only apply to patch --create');
@@ -68,6 +70,11 @@ function main() {
     if (patch && ignored) process.stderr.write('Git ignores .claude in this repository, so commit the two files with "git add --force" to share them.\n');
     if (patch && format) process.stderr.write(`After applying it, match your code style so your own checks accept the new files:\n  ${format}\n`);
     if (!patch) process.stderr.write('These hooks are already installed. No patch needed.\n');
+    return;
+  }
+  if (command === 'status') {
+    const status = readStatus(directory, values.ref);
+    process.stdout.write(values.json ? `${JSON.stringify(status, null, 2)}\n` : formatStatus(status));
     return;
   }
   if (command === 'history') {

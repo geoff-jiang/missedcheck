@@ -116,6 +116,16 @@ function parse(text) {
   return { document, value: document.toJS() ?? {} };
 }
 
+// The jobs that run tests, and the jobs that wait for them, as GitHub shows them.
+function testJobNames(jobs, ids) {
+  const found = new Set(ids);
+  for (let size = 0; size !== found.size;) {
+    size = found.size;
+    for (const [id, job] of Object.entries(jobs)) if ([job?.needs ?? []].flat().some((needed) => found.has(needed))) found.add(id);
+  }
+  return [...found].map((id) => jobs[id]?.name ?? id);
+}
+
 export function inspectWorkflow(text, scripts) {
   const result = { status: 'no-tests', events: [], tests: [], unreadCommands: [], reasons: [] };
   let value;
@@ -155,6 +165,7 @@ export function inspectWorkflow(text, scripts) {
     return result;
   }
 
+  result.testJobNames = testJobNames(value.jobs, result.tests.map(({ job }) => job));
   const jobs = Object.values(value.jobs);
   if (grantsWrite(value.permissions) || jobs.some((job) => grantsWrite(job?.permissions))) {
     risks.add('it grants write permissions');
@@ -176,6 +187,8 @@ export function inspectWorkflow(text, scripts) {
     result.status = 'present';
     result.uncertain = reasons.size > 0;
     const { types, ...filters } = events.pull_request ?? {};
+    // Testing only pull requests into the main branch is the usual setup.
+    if (asList(filters.branches).some((name) => ['main', 'master', '*', '**'].includes(name))) delete filters.branches;
     if (types && !['opened', 'synchronize'].every((type) => asList(types).includes(type))) filters.types = types;
     if (Object.keys(filters).length) reasons.add(`its pull_request trigger is limited by ${Object.keys(filters).join(', ')}`);
   } else if (!('push' in events)) {

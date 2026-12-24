@@ -68,7 +68,7 @@ export function selectReviewComments(pullRequests) {
 }
 
 // Throws an error whose message completes "because …".
-export function openGitHub(root) {
+export function gitHubRepository(root) {
   let remote;
   try {
     remote = git(root, 'remote', 'get-url', 'origin').trim();
@@ -77,17 +77,22 @@ export function openGitHub(root) {
   }
   const [, owner, name] = remote.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/) ?? [];
   if (!owner) throw new Error('the origin remote is not on github.com');
-  return (query, variables = {}) => {
-    try {
-      return JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${query}`,
-        ...Object.entries({ owner, name, ...variables }).flatMap(([key, value]) => ['-f', `${key}=${value}`])], {
-        encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-      })).data.repository;
-    } catch (error) {
-      throw new Error(error.code === 'ENOENT' ? 'the GitHub CLI (gh) is not installed'
-        : `gh could not read them: ${String(error.stderr || error.message).trim().split('\n')[0]}`);
-    }
-  };
+  return { owner, name };
+}
+
+export function gh(...args) {
+  try {
+    return JSON.parse(execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
+  } catch (error) {
+    throw new Error(error.code === 'ENOENT' ? 'the GitHub CLI (gh) is not installed'
+      : `gh could not read them: ${String(error.stderr || error.message).trim().split('\n')[0]}`);
+  }
+}
+
+export function openGitHub(root) {
+  const repository = gitHubRepository(root);
+  return (query, variables = {}) => gh('graphql', '-f', `query=${query}`,
+    ...Object.entries({ ...repository, ...variables }).flatMap(([key, value]) => ['-f', `${key}=${value}`])).data.repository;
 }
 
 function readReviews(root) {

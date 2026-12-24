@@ -10,19 +10,19 @@ const hookFile = /^\.husky\/[^_./][^/]*$|^\.githooks\/|^\.?lefthook\.ya?ml$|^\.p
 const lockfiles = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
-const otherCi = /^(?:\.circleci\/config\.ya?ml|\.travis\.yml|\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitrise\.yml|Jenkinsfile|\.buildkite\/|\.woodpecker(?:\/|\.ya?ml$)|\.drone\.yml|\.cirrus\.yml)/;
-const localChecks = [
+export const otherCi = /^(?:\.circleci\/config\.ya?ml|\.travis\.yml|\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitrise\.yml|Jenkinsfile|\.buildkite\/|\.woodpecker(?:\/|\.ya?ml$)|\.drone\.yml|\.cirrus\.yml)/;
+export const localChecks = [
   { names: ['lint', 'lint:check', 'lint:ci', 'lint:all'], covers: /\blint\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|\bxo\b|\bstandard\b/i },
   { names: ['typecheck', 'type-check', 'check-types', 'check:types', 'types:check', 'typecheck:all'], covers: /type-?check|check[-:]types|\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|\btypes?\b/i },
   { names: ['format:check', 'format-check', 'check:format', 'check-format', 'fmt:check', 'prettier:check'], covers: /format|\bfmt\b|prettier|\bbiome (?:ci|check|format)\b|\blint\b/i },
 ];
 
-// Checks people can run locally that no pull request runs. Says nothing when it cannot be sure.
+// Checks people can run locally that no pull request runs, or undefined when it cannot be sure.
 export function findSkippedChecks({ files, read }, scripts, workflows) {
-  if (!workflows.length || files.some((path) => otherCi.test(path))) return [];
+  if (!workflows.length || files.some((path) => otherCi.test(path))) return undefined;
   // The other patch already puts a "candidate" or "unclear" workflow on pull requests.
   const commands = workflows.map(({ path, status }) => pullRequestCommands(read(path), scripts, ['candidate', 'unclear'].includes(status)));
-  if (commands.includes(undefined)) return [];
+  if (commands.includes(undefined)) return undefined;
   const text = commands.join('\n');
   return localChecks.filter(({ covers }) => !covers.test(text))
     .map(({ names }) => names.find((name) => scripts[name] && isCheck(name, scripts))).filter(Boolean);
@@ -87,7 +87,7 @@ function layoutReasons({ files, read }, manifest) {
   return reasons;
 }
 
-function missingScripts(text, scripts) {
+export function missingScripts(text, scripts) {
   const mentioned = [...text.matchAll(/\b(?:npm|pnpm|yarn|bun) run ([\w:-]+)/g)].map(([, name]) => name);
   return [...new Set(mentioned)].filter((name) => !(name in scripts));
 }
@@ -166,6 +166,7 @@ export function audit(directory, ref = 'HEAD') {
     || (path === '.claude/settings.json' && read(path).includes('"hooks"')));
 
   const recommendations = recommendHooks(source, manifest);
+  const skippedChecks = findSkippedChecks(source, scripts, workflows);
   return {
     revision: source.revision,
     package: { path: 'package.json', name: manifest.name, packageManager: manifest.packageManager, lockfiles: locks, testScripts },
@@ -175,7 +176,8 @@ export function audit(directory, ref = 'HEAD') {
     patchCandidates,
     questions: buildQuestions({ workflows, patchCandidates, instructions, locks, uncovered, source, scripts, workspace: layout.includes(workspaceLayout) }),
     hookRecommendations: { ...recommendations, run: hookCommandLine(recommendations) },
-    skippedChecks: findSkippedChecks(source, scripts, workflows),
+    skippedChecks: skippedChecks ?? [],
+    skippedChecksKnown: skippedChecks !== undefined,
     unknowns,
   };
 }
