@@ -189,9 +189,9 @@ ${facts}\`\`\`
 
 ## 2. Look closer
 
-Keep this to a few minutes. Work on a clean checkout and install the dependencies. Run each existing check once and note what fails. Look for what a scan cannot see: checks this tool missed, tests that prove little, and where a bug would hurt most.
+Keep this to a few minutes. Work on a clean checkout and install the dependencies. Run each existing check once and list every failure, not only the first. Look for what a scan cannot see: checks this tool missed, tests that prove little, and where a bug would hurt most.
 
-If a check already fails, fix it only when the setup is the problem, such as a missing build step. Otherwise connect the checks that pass, tell the developer which ones fail, and use the "failing" handoff. The repository is not protected until they pass.
+If a check already fails, fix it only when the setup is the problem, such as a missing build step. Otherwise connect the checks that pass, tell the developer how many fail and which, and use the "failing" handoff. The repository is not protected until they pass.
 
 ## 3. Ask once
 

@@ -15,7 +15,7 @@ const manifest = (repo, scripts, devDependencies = {}) => write(repo, 'package.j
 
 function matureRepo(t) {
   const repo = fixture(t);
-  manifest(repo, { test: 'node --test', lint: 'biome check', typecheck: 'tsc --noEmit', verify: 'npm run lint && npm run typecheck && npm test' }, { '@biomejs/biome': '2.0.0' });
+  manifest(repo, { test: 'node --experimental-strip-types --test', lint: 'biome check', typecheck: 'tsc --noEmit', verify: 'npm run lint && npm run typecheck && npm test' }, { '@biomejs/biome': '2.0.0' });
   write(repo, workflow, testWorkflow.replace('push:', 'pull_request:').replace('npm test', 'npm run verify'));
   write(repo, '.nvmrc', '24\n');
   commit(repo);
@@ -25,6 +25,7 @@ function matureRepo(t) {
 test('the recommended level follows what is missing', (t) => {
   const repo = matureRepo(t);
   assert.equal(read(repo).recommended, 1);
+  assert.deepEqual(read(repo).report.hookRecommendations.finish[0].commands, ['npm run verify']);
   write(repo, workflow, testWorkflow);
   commit(repo);
   assert.equal(read(repo).recommended, 2);

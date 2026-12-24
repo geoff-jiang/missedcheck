@@ -3,7 +3,7 @@ import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
 // "npm test" needs no "run". pnpm, Yarn and Bun allow that for every script.
 const scriptCall = /(?:^|&&|\|\||;|\s)(?:(?:npm|pnpm|yarn|bun|nub)\s+(?:(?:run|run-script)\s+["']?(\/\^?[\w:.-]+\*?\/|[\w:.-]+)|(test[\w:.-]*))|(?:pnpm|yarn|bun|nub)\s+(\w[\w:.-]*))/gm;
 const parallelScripts = /(?:^|\s)(?:run-[ps]|npm-run-all)\s+([^&|;\n]+)/gm;
-const testRunner = /(?:^|\s)(vitest|jest|mocha|uvu|playwright test|node --test|deno test)(?=\s|$)/m;
+const testRunner = /(?:^|\s)(vitest|jest|mocha|uvu|playwright test|node (?:-\S+ )*--test|deno test)(?=\s|$)/m;
 const installs = /\b(?:add|install|i)\b/;
 const unreadRunner = /^(?:(?:pnpm|yarn|npx|bunx)\s+)?(?:just|make|task|mise|turbo|nx|moon)\s/;
 const scriptRunner = /^(?:\w+=\S+\s+)*(?:\.\.?\/|(?:node|npm|pnpm|yarn|bun|npx|bunx|nub|deno|bash|sh)\s)/;
@@ -34,7 +34,7 @@ export function scriptsReachedBy(command, scripts, seen = new Set()) {
   return seen;
 }
 
-const runnerIn = (line) => (installs.test(line) ? undefined : line.match(testRunner)?.[1]);
+const runnerIn = (line) => (installs.test(line) ? undefined : line.match(testRunner)?.[1].replace(/^node .*/, 'node --test'));
 
 export const runsTests = (command, scripts) =>
   [command, ...[...scriptsReachedBy(command, scripts)].map((name) => scripts[name])].some((text) => runnerIn(text));
