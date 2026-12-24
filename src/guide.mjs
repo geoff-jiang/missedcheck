@@ -105,11 +105,11 @@ function setup(guide) {
   if (gaps.length) {
     steps.push(`**Level 3, if chosen. Do this first, because levels 1 and 2 need checks to run.** Keep every tool the repository already uses. These are defaults for what is missing, so differ when the repository gives you a reason, and say why. Check each tool's current documentation. Plain JavaScript stays JavaScript.
 ${missing}${gaps.includes('lint') ? `\n   - ${choices.oldProblems ? oldProblems[choices.oldProblems] : `If the developer chose to block new problems only: ${oldProblems['block-new']} Otherwise fix them now, in commits of their own.`}` : ''}
-   - Add a \`verify\` script that runs every check, and commit the ${manager} lockfile.`);
+   - Add a \`verify\` script that runs every check, and commit the ${manager} lockfile.${manager === 'npm' ? ' If `npm ci` fails only on GitHub, delete node_modules and the lockfile, then install again.' : ''}`);
   }
   const finish = report.hookRecommendations.run;
   steps.push(`**Level 1.** One command must run every check. If there is none, add a \`verify\` script. Put that command in AGENTS.md, with any unusual rules and nothing else.${source.files.includes('CLAUDE.md') ? '' : ' Claude reads AGENTS.md by itself when there is no CLAUDE.md.'} Commit, then install the hook. It reads the commit, not your unsaved files:
-   \`${finish && report.hookRecommendations.finish[0].commands.length === 1 && status.sections.agents[0].status !== 'FAIL' ? finish : `${self} hook --finish '<the one command>'`} | git apply\``);
+   \`${finish && report.hookRecommendations.finish[0].commands.length === 1 && status.sections.safety[0].status !== 'FAIL' ? finish : `${self} hook --finish '<the one command>'`} | git apply\``);
   const testsRun = status.sections.safety.find(({ name }) => name === 'Pull requests run your tests');
   const how = {
     pass: `${testsRun.reason} already runs the tests, so add only what it misses.`,
@@ -118,7 +118,8 @@ ${missing}${gaps.includes('lint') ? `\n   - ${choices.oldProblems ? oldProblems[
   }[testsRun.status];
   steps.push(`**Level 2${work[2] ? '' : ', only if you added a new check'}.** Pull requests must run the same command. ${how}`);
   const also = [...status.sections.agents, ...status.sections.safety].filter(({ status: result, name, fix }) => result === 'FAIL' && fix && alsoFix.has(name));
-  if (also.length) steps.push(`**With level 1, also fix:**\n${also.map(({ name, reason, fix }) => `   - ${name}: ${reason}. ${fix}`).join('\n')}`);
+  // Before the workflow is written, because it uses the committed Node version.
+  if (also.length) steps.splice(gaps.length ? 1 : 0, 0, `**Small repairs, committed before the next steps:**\n${also.map(({ name, reason, fix }) => `   - ${name}: ${reason}. ${fix}`).join('\n')}`);
   return steps.map((step) => `- ${step}`).join('\n');
 }
 

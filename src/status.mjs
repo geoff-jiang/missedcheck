@@ -272,11 +272,11 @@ export function readStatus(directory, ref = 'HEAD', askGitHub = readGitHub) {
   const command = oneCommand(source, manifest, report);
   const blocking = safety(source, report, askGitHub(source.root));
   const guidance = instructions(source, manifest.scripts, workspace);
-  const sections = { safety: [...blocking, secretsItem], agents: [command, ...guidance, ...setup] };
+  const sections = { safety: [command, ...blocking, secretsItem], agents: [...guidance, ...setup] };
   // A hook or workflow needs a check to run, so that comes first.
   const all = [secretsItem, command, ...blocking, ...guidance, ...setup];
   const next = all.find(({ status }) => status === 'FAIL') ?? all.find(({ status }) => status === 'unknown');
-  const isProtected = [...sections.safety, command, ...guidance].every(({ status }) => status === 'pass');
+  const isProtected = sections.safety.every(({ status }) => status === 'pass');
   return { revision: report.revision, protected: isProtected, sections, new: findNew(source, manifest, readChoices(source)), next };
 }
 

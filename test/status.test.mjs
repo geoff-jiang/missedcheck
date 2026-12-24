@@ -109,6 +109,7 @@ test('long instructions and missing scripts are reported, counting imported file
   const status = read(repo);
   assert.match(item(status, 'Instructions are short').reason, /1,105 words from CLAUDE\.md \+ AGENTS\.md/);
   assert.match(item(status, 'Instructions match the repo').reason, /gone/);
+  assert.equal(status.sections.safety.some(({ name }) => /Instructions/.test(name)), false);
 });
 
 test('one command must cover every check the repository has', (t) => {

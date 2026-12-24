@@ -37,6 +37,7 @@ check is "unknown". Merge rules are read with the [GitHub CLI](https://cli.githu
 
 ```text
 SAFETY: not protected yet
+  pass     One command runs every check: npm run verify
   FAIL     Claude runs your checks before finishing: no finish hook is committed
   pass     Pull requests run your tests: .github/workflows/test.yml
   FAIL     A failing check blocks merging: main requires no checks
