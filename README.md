@@ -2,12 +2,28 @@
 
 # missedcheck
 
-Finds gaps in how a repo checks its changes and prints small patches to close
-them: tests that skip pull requests, and coding agents that finish without
-running your checks. The workflow patch is for single-package TypeScript repos using GitHub
-Actions. The gain is largest when pushes are filtered to branches such as `main`.
-If every push is already tested, the patch only adds pull requests from forks, and
-the audit says so.
+Finds the checks your repo is missing, and prints small patches to add them.
+For example: tests that never run on pull requests, or a coding agent that says
+"done" while the tests fail.
+
+## Features
+
+| Command | What it does | Seen working |
+| --- | --- | --- |
+| `audit` | Shows which workflows test pull requests, which don't, and which agent hooks would fit your repo | Same output every time for the same commit |
+| `patch` | Makes your existing tests run on pull requests too | [A bug without it: no checks](https://github.com/geoff-jiang/altcha/pull/2). [The same bug with it: caught](https://github.com/geoff-jiang/altcha/pull/3) |
+| `patch --create` | Writes a pull request test workflow when you have none | [Passes on good code](https://github.com/geoff-jiang/math/pull/1), [catches a bug](https://github.com/geoff-jiang/math/pull/2) |
+| `hook` | Sends Claude Code back when it tries to finish with failing checks | [Tests](test/hook.test.mjs) |
+| `history` | Collects past review comments, fixes, and written rules, so your agent can suggest new checks | [Tests](test/history.test.mjs) |
+| `advice` | Summarizes the open questions for your coding agent | [Tests](test/cli.test.mjs) |
+
+The linked pull requests are trials in forks, with bugs planted on purpose.
+
+**You stay in control.** The CLI has no AI inside. It prints patches for you to review,
+and never edits your files or runs your scripts. When it isn't sure, it asks.
+
+**Works with** Git repos that have a `package.json` at the root. Workflow patches need
+GitHub Actions. Hooks need Claude Code on macOS or Linux.
 
 ## Use
 
@@ -37,6 +53,9 @@ CircleCI may already run your tests. If tests need a build first, add
 `--before 'npm run build'`. Open the result as a pull request to see it pass before
 you merge it.
 
+If every push is already tested, `patch` only adds pull requests from forks, and
+the audit says so.
+
 ### Make Claude Code run your checks
 
 `audit` recommends hooks for your repo, says which file each suggestion comes
@@ -48,12 +67,16 @@ git apply hook.patch
 ```
 
 - **After each edit**, the `--edit` command runs on that file and Claude sees any problems.
-- **Before Claude finishes**, the `--finish` commands must pass. They are skipped
+- **Before Claude finishes**, the `--finish` commands run. They are skipped
   when nothing changed or the same files already passed.
 - **If a check fails**, Claude is sent back once. If it stops again without
   changing anything, for example to ask you a question, you see `CHECK FAILING`.
 - **If a check can't run** or takes over 10 minutes, Claude is sent back once,
   then you see `NOT VERIFIED`.
+
+This catches forgotten and failing checks. It can't stop an agent that rewrites the
+check itself, so review changes to your scripts and hooks, and require the same
+checks on pull requests. Files Git ignores are not watched.
 
 The patch adds one script and entries in `.claude/settings.json`. Your other
 hooks stay, except exact duplicates, which it names. It affects everyone who uses
@@ -79,7 +102,7 @@ The other commands read committed files only. The CLI never edits the checkout o
 `patch` exits with code 2 when it needs a decision, for example when a workflow
 uses secrets or two workflows qualify. Pass `--workflow <path>` to decide. To get
 help from your coding agent first, share the output of `missedcheck advice`.
-It contains file paths, job names, and command names, but no other file contents.
+It contains file paths, job names, and the first words of commands, but no other file contents.
 
 ## Develop
 

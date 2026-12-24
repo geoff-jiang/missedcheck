@@ -21,6 +21,14 @@ function install(repo, ...args) {
 const fire = (repo, mode, input = {}) =>
   run(repo, process.execPath, [join(repo, scriptPath), mode], JSON.stringify({ session_id: 'one', ...input }));
 
+// Claude Code reads the decision from stdout, and ignores exit code 2 when the message mentions a missing file.
+const reasonOf = ({ status, stdout }) => {
+  assert.equal(status, 0);
+  const { decision, reason } = JSON.parse(stdout);
+  assert.equal(decision, 'block');
+  return reason;
+};
+
 test('the finish hook blocks failing work, passes fixed work, and skips when nothing changed', (t) => {
   const repo = fixture(t);
   install(repo, '--finish', 'echo ran >> .git/ran; npm test');
@@ -32,19 +40,18 @@ test('the finish hook blocks failing work, passes fixed work, and skips when not
 
   write(repo, 'total.ts', 'export const total = (a: number, b: number) => a - b;\n');
   const red = fire(repo, 'finish');
-  assert.equal(red.status, 2);
-  assert.match(red.stderr, /Verification failed/);
-  assert.match(red.stderr, /-1 !== 5/);
+  assert.match(reasonOf(red), /Verification failed/);
+  assert.match(reasonOf(red), /-1 !== 5/);
   git(repo, 'commit', '-qam', 'Hide the failure in a commit');
   const unfixed = fire(repo, 'finish');
   assert.equal(unfixed.status, 0, 'the agent can stop to ask the user');
   assert.match(JSON.parse(unfixed.stdout).systemMessage, /CHECK FAILING/, 'committing does not hide the failure');
   write(repo, 'total.ts', 'export const total = (a: number, b: number) => a * b;\n');
-  assert.equal(fire(repo, 'finish').status, 2, 'a new failing edit blocks again');
+  assert.ok(reasonOf(fire(repo, 'finish')), 'a new failing edit blocks again');
 
   write(repo, 'total.ts', 'export const total = (a: number, b: number) => b + a;\n');
   const green = fire(repo, 'finish');
-  assert.equal(green.status, 0, green.stderr);
+  assert.equal(green.stdout, '');
   assert.equal(runs(), 4);
   assert.equal(fire(repo, 'finish').status, 0);
   assert.equal(runs(), 4, 'verified work is not checked twice');
@@ -58,8 +65,7 @@ test('a check that cannot run blocks once, then finishes with a visible warning'
   const repo = fixture(t);
   install(repo, '--finish', 'no-such-tool');
   const first = fire(repo, 'finish');
-  assert.equal(first.status, 2);
-  assert.match(first.stderr, /Could not verify/);
+  assert.match(reasonOf(first), /Could not verify/);
   const second = fire(repo, 'finish');
   assert.equal(second.status, 0);
   assert.match(JSON.parse(second.stdout).systemMessage, /NOT VERIFIED/);
@@ -71,8 +77,7 @@ test('a check that runs too long is stopped with everything it started', (t) => 
   const script = readFileSync(join(repo, scriptPath), 'utf8');
   write(repo, scriptPath, script.replace('10 * 60 * 1000', '300'));
   const result = fire(repo, 'finish');
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /did not finish within 0.3 seconds/);
+  assert.match(reasonOf(result), /did not finish within 0.3 seconds/);
   assert.equal(run(repo, 'pgrep', ['-fx', 'sleep 41.5']).stdout, '');
 });
 
@@ -82,11 +87,10 @@ test('the edit hook reports problems in the edited file only', (t) => {
   const odd = 'an odd $(touch pwned) name.ts';
   const edited = (file_path) => fire(repo, 'edit', { tool_input: { file_path } });
   write(repo, odd, 'fine');
-  assert.equal(edited(join(repo, odd)).status, 0);
+  assert.equal(edited(join(repo, odd)).stdout, '');
   write(repo, odd, 'forbidden');
   const bad = edited(join(repo, odd));
-  assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /1:forbidden/);
+  assert.match(reasonOf(bad), /1:forbidden/);
   assert.equal(existsSync(join(repo, 'pwned')), false);
   assert.equal(edited(join(repo, 'deleted.ts')).status, 0);
   assert.equal(edited('/etc/hosts').status, 0);
@@ -164,7 +168,7 @@ test('a same-size edit in the same second as a commit is still checked', (t) => 
     git(repo, 'commit', '-qam', 'Edit');
     fire(repo, 'start', { session_id });
     write(repo, 'total.ts', `// ${attempt}b\n`);
-    assert.equal(fire(repo, 'finish', { session_id }).status, 2);
+    assert.ok(reasonOf(fire(repo, 'finish', { session_id })));
   }
 });
 
@@ -189,4 +193,69 @@ test('the patch says how to format the new files when the repository checks form
   write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'jest' }, devDependencies: { prettier: '3' } }));
   git(repo, 'commit', '-qam', 'Add prettier');
   assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /npx --no-install prettier --write \.claude\/hooks\/missedcheck\.mjs \.claude\/settings\.json/);
+});
+
+test('a hook that breaks says the work is not verified instead of letting it pass', (t) => {
+  const repo = fixture(t);
+  install(repo, '--finish', 'npm test');
+  fire(repo, 'start');
+  git(repo, 'init', '-q', 'nested');
+  assert.match(reasonOf(fire(repo, 'finish')), /Could not verify/);
+  assert.match(JSON.parse(fire(repo, 'finish', { stop_hook_active: true }).stdout).systemMessage, /NOT VERIFIED/);
+});
+
+test('a process that outlives the check does not break the time limit', (t) => {
+  const repo = fixture(t);
+  install(repo, '--finish', `node -e "require('child_process').spawn('sleep', ['3.7'], { detached: true, stdio: 'inherit' }).unref()"`);
+  write(repo, scriptPath, readFileSync(join(repo, scriptPath), 'utf8').replace('10 * 60 * 1000', '1500'));
+  assert.match(reasonOf(fire(repo, 'finish')), /did not finish/);
+});
+
+test('work in another worktree of the same repository is checked there', (t) => {
+  const repo = fixture(t);
+  install(repo, '--finish', 'grep -q "a + b" total.ts');
+  fire(repo, 'start');
+  git(repo, 'worktree', 'add', '-q', 'other');
+  const other = join(repo, 'other');
+  write(other, 'total.ts', 'broken');
+  assert.match(reasonOf(fire(repo, 'finish', { cwd: other })), /Verification failed/);
+});
+
+test('a failing check that writes a new report each time still blocks only once', (t) => {
+  const repo = fixture(t);
+  install(repo, '--finish', 'echo $$ > report.txt; false');
+  assert.ok(reasonOf(fire(repo, 'finish')));
+  assert.match(JSON.parse(fire(repo, 'finish').stdout).systemMessage, /CHECK FAILING/);
+});
+
+test('recommendations leave out commands that cannot work and read "never without" correctly', (t) => {
+  const repo = fixture(t);
+  const recommend = (files) => {
+    for (const [path, text] of Object.entries(files)) write(repo, path, text);
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'Change');
+    const { finish, edit, skipped } = JSON.parse(cli(repo, 'audit', '--json').stdout).hookRecommendations;
+    return { finish: finish.map(({ commands }) => commands), edit: edit?.command, skipped };
+  };
+  const manifest = (scripts, devDependencies = {}) => ({ 'package.json': JSON.stringify({ name: 'x', scripts, devDependencies }) });
+  assert.deepEqual(recommend(manifest({ test: 'echo "Error: no test specified" && exit 1' })).finish, []);
+  assert.deepEqual(recommend(manifest({ test: 'jest --watch' })).finish, []);
+  assert.deepEqual(recommend(manifest({ verify: 'npm run fix && jest', fix: 'biome check --write .' })).finish, []);
+  assert.equal(recommend(manifest({ test: 'jest' }, { eslint: '8' })).edit, undefined);
+  assert.match(recommend({ 'eslint.config.js': '' }).edit, /eslint --no-warn-ignored/);
+  assert.deepEqual(recommend({ Makefile: 'check:\n\tprettier --write .\nverify:\n\tgo test\n' }).finish[0], ['make verify']);
+  assert.deepEqual(recommend({ 'AGENTS.md': 'Never finish without running `make verify`.\n' }).skipped, []);
+  assert.equal(recommend({ 'AGENTS.md': '`make verify` must never be run locally.\n' }).skipped.length, 1);
+});
+
+test('hooks that could not take effect are pointed out', (t) => {
+  const repo = fixture(t);
+  write(repo, '.gitignore', '.claude\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'Ignore');
+  assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /Git ignores \.claude/);
+  write(repo, settingsPath, '{ "disableAllHooks": true }');
+  git(repo, 'add', '--force', '.');
+  git(repo, 'commit', '-qm', 'Disable');
+  assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /disableAllHooks/);
 });

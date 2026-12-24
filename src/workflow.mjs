@@ -6,6 +6,8 @@ const testRunner = /(?:^|\s)(vitest|jest|mocha|uvu|playwright test|node --test|d
 const installs = /\b(?:add|install|i)\b/;
 const unreadRunner = /^(?:(?:pnpm|yarn|npx|bunx)\s+)?(?:just|make|task|mise|turbo|nx|moon)\s/;
 const scriptRunner = /^(?:\w+=\S+\s+)*(?:\.\.?\/|(?:node|npm|pnpm|yarn|bun|npx|bunx|nub|deno|bash|sh)\s)/;
+// npm's placeholder, or a runner that waits for edits.
+export const neverPasses = /no test specified|--watch(?:All)?(?!\S*=false)\b|\b(?:vitest|jest) watch\b/;
 const sensitiveStep = /publish|deploy|release/i;
 
 export const isTestScript = (name) => /^test(?:$|[:-])/.test(name) && !/watch|debug|ui$/.test(name);
@@ -46,7 +48,7 @@ function readStep(run, scripts) {
     else {
       const command = line.split(/&&|\|\||[;|]/).map((part) => part.trim())
         .find((part) => unreadRunner.test(part) || (/\btests?\b/i.test(part) && !installs.test(part) && scriptRunner.test(part)));
-      if (command) unread.push(command.replace(/^(?:\w+=\S+\s+)+/, '').split(/\s+/).slice(0, 3).join(' '));
+      if (command) unread.push(command.replace(/^(?:\w+=\S+\s+)+/, '').split(/\s+/).slice(0, 3).map((word) => (word.startsWith('-') ? word.replace(/=.*/, '') : word)).join(' '));
     }
   }
   return { tests: [...tests], unread };

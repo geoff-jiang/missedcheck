@@ -1,6 +1,7 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { audit, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
+import { neverPasses } from './workflow.mjs';
 
 const path = '.github/workflows/pull-request-tests.yml';
 const lockfile = { npm: /^(?:package-lock|npm-shrinkwrap)\.json$/, pnpm: /^pnpm-lock\.yaml$/, yarn: /^yarn\.lock$/, bun: /^bun\.lockb?$/ };
@@ -98,7 +99,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
   if (source.files.includes(path)) throw new Error(`${path} already exists`);
   const { test } = manifest.scripts;
   if (!test || test.includes('no test specified')) throw new NeedsChoice('package.json has no "test" script for a workflow to run.');
-  if (/--watch(?:All)?(?!\S*=false)\b/.test(test)) throw new NeedsChoice('The "test" script keeps watching files, so it would never finish in CI. Change it first.');
+  if (neverPasses.test(test)) throw new NeedsChoice('The "test" script keeps watching files, so it would never finish in CI. Change it first.');
 
   if (!noOtherTests) {
     const unread = workflows.filter(({ status, events }) => status === 'unknown' && events.includes('pull_request'));

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
-import { runsTests, scriptsReachedBy } from './workflow.mjs';
-import { instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { neverPasses, runsTests, scriptsReachedBy } from './workflow.mjs';
+import { git, instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 
 const settingsPath = '.claude/settings.json';
 const scriptPath = '.claude/hooks/missedcheck.mjs';
@@ -9,13 +9,16 @@ const aggregateNames = ['verify', 'validate', 'check', 'ci'];
 const partNames = [['lint', 'lint:check', 'lint:all'], ['check'], ['typecheck', 'type-check', 'typecheck:all'], ['test', 'test:all']];
 const rewritesFiles = /(?:^|\s)--(?:write|fix)\b/;
 const prohibition = /\b(?:never|don't|do not|avoid)\b/i;
+// "Never finish without running X" and "don't forget X" ask for X.
+const reversal = /\b(?:without|until|unless|before|forget|skip)\b/i;
 
 const runScript = { npm: 'npm run', pnpm: 'pnpm run', yarn: 'yarn run', bun: 'bun run' };
 const runBinary = { npm: 'npx --no-install', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx --no-install' };
 const linters = [
   ['@biomejs/biome', 'biome check --no-errors-on-unmatched --files-ignore-unknown=true'],
   ['oxlint', 'oxlint --no-error-on-unmatched-pattern'],
-  ['eslint', 'eslint --no-warn-ignored'],
+  // The older .eslintrc setup fails on files it cannot parse, so it gets no edit check.
+  ['eslint', 'eslint --no-warn-ignored', /^eslint\.config\./],
   ['prettier', 'prettier --check --ignore-unknown'],
 ];
 const formatters = [['@biomejs/biome', 'biome check --write'], ['oxfmt', 'oxfmt'], ['prettier', 'prettier --write']];
@@ -24,7 +27,7 @@ export function availableCommands({ files, read }, scripts, manager) {
   const commands = Object.keys(scripts).map((name) => ({ name, command: `${runScript[manager]} ${name}`, source: 'package.json' }));
   for (const [path, runner] of [['justfile', 'just'], ['Justfile', 'just'], ['Makefile', 'make']]) {
     if (!files.includes(path)) continue;
-    for (const [, name] of read(path).matchAll(/^([A-Za-z][\w-]*)[^:=\n]*:(?!=)/gm)) commands.push({ name, command: `${runner} ${name}`, source: path });
+    for (const found of read(path).matchAll(/^([A-Za-z][\w-]*)[^:=\n]*:(?!=).*((?:\n[ \t]+.*)*)/gm)) commands.push({ name: found[1], command: `${runner} ${found[1]}`, source: path, recipe: found[2] });
   }
   return commands;
 }
@@ -37,7 +40,8 @@ function mentions(source, { name, command }) {
   for (const path of source.files.filter((file) => instructionFile.test(file))) {
     for (const sentence of source.read(path).split(/\n|(?<=[.;])\s/)) {
       if (!pattern.test(sentence)) continue;
-      if (prohibition.test(sentence)) return { prohibitedIn: path };
+      const [before, after] = [sentence.slice(0, sentence.search(pattern)), sentence.slice(sentence.search(pattern))];
+      if ((prohibition.test(before) && !reversal.test(before)) || /\b(?:never|not) (?:be )?run\b/i.test(after)) return { prohibitedIn: path };
       recommended += 1;
       where ??= path;
     }
@@ -49,10 +53,16 @@ export function recommendHooks(source, manifest) {
   const manager = packageManagerOf(source, manifest);
   const available = availableCommands(source, manifest.scripts, manager);
   const skipped = [];
+  // A finish check must be able to pass, and must not change files.
+  const checks = (name) => {
+    const { scripts } = manifest;
+    return [scripts[name], ...[...scriptsReachedBy(scripts[name], scripts)].map((reached) => scripts[reached])]
+      .every((text) => !neverPasses.test(text) && !rewritesFiles.test(text));
+  };
 
   const finish = available
-    .filter(({ name, source: definedIn }) => aggregateNames.includes(name)
-      && (definedIn !== 'package.json' || runsTests(manifest.scripts[name], manifest.scripts)))
+    .filter(({ name, source: definedIn, recipe }) => aggregateNames.includes(name)
+      && (definedIn === 'package.json' ? runsTests(manifest.scripts[name], manifest.scripts) && checks(name) : !rewritesFiles.test(recipe)))
     .map((option) => ({ ...option, ...mentions(source, option) }))
     .filter((option) => {
       if (option.prohibitedIn) skipped.push({ command: option.command, reason: `${option.prohibitedIn} says not to run it` });
@@ -66,14 +76,14 @@ export function recommendHooks(source, manifest) {
     }));
 
   const { scripts } = manifest;
-  const usable = partNames.map((names) => names.find((name) => scripts[name] && !rewritesFiles.test(scripts[name])
+  const usable = partNames.map((names) => names.find((name) => scripts[name] && checks(name)
     && !finish.some(({ commands }) => commands.includes(`${runScript[manager]} ${name}`)))).filter(Boolean);
   const parts = usable.filter((name) => !usable.some((other) => other !== name && scriptsReachedBy(scripts[other], scripts).has(name)))
     .map((name) => available.find((option) => option.name === name && option.source === 'package.json'));
   if (parts.length) finish.push({ commands: parts.map(({ command }) => command), reason: `package.json defines ${parts.map(({ name }) => name).join(', ')}` });
 
   const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
-  const linter = linters.find(([name]) => name in dependencies);
+  const linter = linters.find(([name, , config]) => name in dependencies && (!config || source.files.some((file) => config.test(file))));
   const edit = linter && { command: `${runBinary[manager]} ${linter[1]}`, reason: `package.json depends on ${linter[0]}` };
   return { finish, edit, skipped };
 }
@@ -103,6 +113,8 @@ function mergeSettings(text, choice) {
   } catch {
     throw new NeedsChoice(`${settingsPath} is not valid hook configuration. Fix it, commit it, and run this again.`);
   }
+
+  if (settings.disableAllHooks) throw new NeedsChoice(`${settingsPath} sets "disableAllHooks", so no hook would run. Remove that first.`);
 
   const removed = [];
   const hooks = {};
@@ -153,6 +165,13 @@ export function createHookPatch(directory, { ref = 'HEAD', finish = [], edit, ke
   }
 
   const current = (path) => (source.files.includes(path) ? source.read(path) : undefined);
+  let ignored = false;
+  try {
+    git(source.root, 'check-ignore', '--quiet', settingsPath);
+    ignored = !source.files.includes(settingsPath);
+  } catch {
+    // Not ignored.
+  }
   const settings = mergeSettings(current(settingsPath), { finish, edit, keepExisting });
   const patch = [[scriptPath, hookScript({ finish, edit })], [settingsPath, settings.text]]
     .filter(([path, after]) => current(path) !== after)
@@ -163,5 +182,5 @@ export function createHookPatch(directory, { ref = 'HEAD', finish = [], edit, ke
   const manifest = readPackage(source);
   const formatter = formatters.find(([name]) => name in { ...manifest.dependencies, ...manifest.devDependencies });
   const format = formatter && `${runBinary[packageManagerOf(source, manifest)]} ${formatter[1]} ${scriptPath} ${settingsPath}`;
-  return { patch, removed: settings.removed, format };
+  return { patch, removed: settings.removed, format, ignored };
 }

@@ -68,6 +68,7 @@ test('tests are found however a workflow calls them', () => {
   assert.deepEqual(inspectWorkflow(matrix, all).tests, [{ job: 'a', scripts: ['test:unit'] }]);
   assert.equal(status({ run: "grep -R 'test' dist" }), 'no-tests');
   assert.equal(status({ run: './scripts/test --all' }), 'unknown');
+  assert.deepEqual(inspectWorkflow(workflow({ run: 'node test.mjs --token=hunter2' }), all).unreadCommands, ['node test.mjs --token']);
   assert.equal(status({ run: 'mise //pkgs/core:test' }), 'unknown');
   assert.equal(inspectWorkflow('on: pull_request\njobs:\n  a:\n    uses: ./.github/workflows/b.yml\n', all).status, 'unknown');
 });

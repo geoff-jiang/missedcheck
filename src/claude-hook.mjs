@@ -14,8 +14,20 @@ const editCommand = '';
 const finishLimitMs = 10 * 60 * 1000;
 const editLimitMs = 60 * 1000;
 
-const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
+const home = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const input = JSON.parse(readFileSync(0, 'utf8'));
+const root = workingRoot();
+
+// Claude can move into another worktree of this repository during a session, while this script stays here.
+function workingRoot() {
+  const ask = (cwd, ...args) => {
+    const result = spawnSync('git', ['rev-parse', ...args], { cwd, encoding: 'utf8' });
+    return result.status === 0 ? realpathSync(resolve(cwd, result.stdout.trim())) : undefined;
+  };
+  if (!input.cwd || !existsSync(input.cwd)) return home;
+  const shared = ask(input.cwd, '--git-common-dir');
+  return shared && shared === ask(home, '--git-common-dir') ? ask(input.cwd, '--show-toplevel') ?? home : home;
+}
 
 function git(args, env = {}) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
@@ -68,7 +80,13 @@ function run(command, limitMs, args = []) {
     child.stderr.on('data', keepTail);
     const timer = setTimeout(() => {
       timedOut = true;
-      process.kill(-child.pid, 'SIGKILL');
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // The command ended, but something it left behind still holds its output open.
+      }
+      child.stdout.destroy();
+      child.stderr.destroy();
     }, limitMs);
     child.on('error', (error) => done({ ran: false, passed: false, output: error.message }));
     child.on('close', (code) => {
@@ -79,10 +97,9 @@ function run(command, limitMs, args = []) {
   });
 }
 
-function block(message) {
-  process.stderr.write(`${message}\n`);
-  process.exitCode = 2;
-}
+const reply = (output) => process.stdout.write(JSON.stringify(output));
+// Not exit code 2: Claude Code ignores it when the message contains "No such file", as many test failures do.
+const block = (reason) => reply({ decision: 'block', reason });
 
 async function finish() {
   const current = fingerprint();
@@ -97,10 +114,10 @@ async function finish() {
       const systemMessage = result.ran
         ? `CHECK FAILING: \`${command}\` still fails, and the agent stopped without fixing it. Do not merge this as is.`
         : `NOT VERIFIED: \`${command}\` could not run, so this work was not checked. Rely on CI before merging.`;
-      process.stdout.write(JSON.stringify({ systemMessage }));
-      return;
+      return reply({ systemMessage });
     }
-    writeFileSync(stateFile('blocked'), current);
+    // Taken again because the check itself may have written files, such as a report.
+    writeFileSync(stateFile('blocked'), fingerprint());
     return block(`${result.ran
       ? `Verification failed: \`${command}\`. Fix the cause before finishing. Do not weaken or skip the check. If fixing it needs a decision from the user, or your change did not cause it, say so clearly.`
       : `Could not verify this work: \`${command}\` did not run to completion. Fix the setup if you can, then finish again. Do not claim the check passed.`}\n\n${result.output}`);
@@ -121,4 +138,10 @@ function start() {
   if (readState('start') === undefined) writeFileSync(stateFile('start'), fingerprint());
 }
 
-await { start, edit, finish }[process.argv[2]]();
+try {
+  await { start, edit, finish }[process.argv[2]]();
+} catch (error) {
+  // A crash would let the agent finish as if the check had passed.
+  if (process.argv[2] === 'finish' && !input.stop_hook_active) block(`Could not verify this work, because the finish hook failed: ${error.message}\nFix the cause if you can. Do not claim the check passed.`);
+  else reply({ systemMessage: `NOT VERIFIED: the ${process.argv[2]} hook failed, so this work was not checked. ${error.message}` });
+}

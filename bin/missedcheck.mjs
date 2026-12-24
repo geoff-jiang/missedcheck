@@ -60,9 +60,10 @@ function main() {
   }
 
   if (command === 'hook') {
-    const { patch, removed, format } = createHookPatch(directory, { ...values, keepExisting: values['keep-existing'] });
+    const { patch, removed, format, ignored } = createHookPatch(directory, { ...values, keepExisting: values['keep-existing'] });
     process.stdout.write(patch);
     for (const duplicate of removed) process.stderr.write(`Removes a duplicate hook: ${duplicate}\n`);
+    if (patch && ignored) process.stderr.write('Git ignores .claude in this repository, so commit the two files with "git add --force" to share them.\n');
     if (patch && format) process.stderr.write(`After applying it, match your code style so your own checks accept the new files:\n  ${format}\n`);
     if (!patch) process.stderr.write('These hooks are already installed. No patch needed.\n');
     return;
