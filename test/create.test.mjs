@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { missingBuild, outsideChecks, testWorkflow } from '../src/create.mjs';
+import { missingBuild, outsideChecks, publishesWorkflows, testWorkflow } from '../src/create.mjs';
 import { cli, fixture, git, run, workflow, write } from './helpers.mjs';
 
 const source = (files) => ({ files: Object.keys(files), read: (path) => files[path] });
@@ -58,6 +58,12 @@ test('build output the tests may need is pointed out', () => {
   assert.equal(missingBuild(files, { main: './dist/index.js', scripts }), 'dist/index.js');
   assert.equal(missingBuild(files, { main: 'src/index', scripts }), undefined);
   assert.equal(missingBuild(files, { bin: { x: 'dist/x.js' }, scripts: { ...scripts, pretest: 'npm run build' } }), undefined);
+});
+
+test('a workflow that npm would publish is pointed out', () => {
+  assert.equal(publishesWorkflows(source({ '.npmignore': 'src\n' }), {}), true);
+  assert.equal(publishesWorkflows(source({ '.npmignore': 'src\n.github/\n' }), {}), false);
+  assert.equal(publishesWorkflows(source({ '.npmignore': 'src\n' }), { files: ['dist'] }), false);
 });
 
 test('checks from other services are reported, and GitHub Actions runs are not', () => {

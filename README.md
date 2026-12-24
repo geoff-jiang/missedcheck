@@ -10,9 +10,10 @@ For example: tests that never run on pull requests, or a coding agent that says
 
 | Command | What it does | Seen working |
 | --- | --- | --- |
-| `audit` | Shows which workflows test pull requests, which don't, and which agent hooks would fit your repo | Same output every time for the same commit |
+| `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
 | `patch` | Makes your existing tests run on pull requests too | [A bug without it: no checks](https://github.com/geoff-jiang/altcha/pull/2). [The same bug with it: caught](https://github.com/geoff-jiang/altcha/pull/3) |
-| `patch --create` | Writes a pull request test workflow when you have none | [Passes on good code](https://github.com/geoff-jiang/math/pull/1), [catches a bug](https://github.com/geoff-jiang/math/pull/2) |
+| `patch --create` | Writes a pull request test workflow when you have none | [Passes on good code](https://github.com/geoff-jiang/math/pull/1), [catches a bug](https://github.com/geoff-jiang/math/pull/2). Also in [jsdiff](https://github.com/geoff-jiang/jsdiff/pull/2), [uPlot](https://github.com/geoff-jiang/uPlot/pull/2), and [Free-LLM](https://github.com/geoff-jiang/Free-LLM/pull/2) |
+| `patch --create --run` | Adds the checks pull requests skip, such as `lint` | [Tests](test/create.test.mjs) |
 | `hook` | Sends Claude Code back when it tries to finish with failing checks | [Tests](test/hook.test.mjs) |
 | `history` | Collects past review comments, fixes, and written rules, so your agent can suggest new checks | [Tests](test/history.test.mjs) |
 | `advice` | Summarizes the open questions for your coding agent | [Tests](test/cli.test.mjs) |
@@ -53,6 +54,19 @@ CircleCI may already run your tests. If tests need a build first, add
 `--before 'npm run build'`. Open the result as a pull request to see it pass before
 you merge it.
 
+The usual reasons a new workflow fails are a missing build step, files that exist only
+on your machine, and tests that expect your timezone. That is worth knowing too: it means
+the tests don't pass for a new contributor either.
+
+If `audit` lists checks that pull requests skip, make sure they pass today, then add them:
+
+```sh
+missedcheck patch --create --run lint --run typecheck > checks.patch
+```
+
+It stays silent when it can't read everything your workflows run, for example Turborepo
+or reusable workflows. So "none found" doesn't prove that nothing is skipped.
+
 If every push is already tested, `patch` only adds pull requests from forks, and
 the audit says so.
 
@@ -74,8 +88,11 @@ git apply hook.patch
 - **If a check can't run** or takes over 10 minutes, Claude is sent back once,
   then you see `NOT VERIFIED`.
 
-This catches forgotten and failing checks. It can't stop an agent that rewrites the
-check itself, so review changes to your scripts and hooks, and require the same
+- **If the checks pass but Claude changed them** in that session, for example the `test`
+  script or the hook settings, you see `CHECK CHANGED`.
+
+This catches forgotten and failing checks. It warns about changed checks but can't stop
+them, and doesn't notice weakened tests. So review those changes, and require the same
 checks on pull requests. Files Git ignores are not watched.
 
 The patch adds one script and entries in `.claude/settings.json`. Your other

@@ -97,6 +97,10 @@ export function missingBuild({ files }, { main, module, bin, scripts }, run = ['
   return entries.find((entry) => entry && !files.some((file) => file.startsWith(entry)));
 }
 
+// npm would publish the new folder to everyone who installs the package.
+export const publishesWorkflows = ({ files, read }, { files: published, private: hidden }) =>
+  !hidden && !published && files.includes('.npmignore') && !/^\/?\.(?:github|\*)/m.test(read('.npmignore'));
+
 const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
 
 export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
@@ -105,6 +109,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
   const manifest = readPackage(source);
 
   const built = before ? undefined : missingBuild(source, manifest, run);
+  const published = publishesWorkflows(source, manifest);
   const path = `.github/workflows/pull-request-${label(run ?? ['test'])}.yml`;
   if (run) {
     const { scripts } = manifest;
@@ -113,7 +118,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
     const unusable = run.filter((name) => !isCheck(name, scripts));
     if (unusable.length) throw new NeedsChoice(`These scripts change files or never finish, so they cannot be checks: ${unusable.join(', ')}`);
     if (source.files.includes(path)) throw new Error(`${path} already exists`);
-    return { built, patch: patchFor(path, testWorkflow(source, manifest, before, run)) };
+    return { built, published, patch: patchFor(path, testWorkflow(source, manifest, before, run)) };
   }
 
   if (workflows.some(({ status }) => status === 'present')) return { patch: '' };
@@ -133,5 +138,5 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
     }
     requireNoOtherTests(source.root);
   }
-  return { built, patch: patchFor(path, testWorkflow(source, manifest, before)) };
+  return { built, published, patch: patchFor(path, testWorkflow(source, manifest, before)) };
 }

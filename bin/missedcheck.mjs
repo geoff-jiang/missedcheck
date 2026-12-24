@@ -78,10 +78,11 @@ function main() {
     return;
   }
   if (command === 'patch') {
-    const { patch, built } = values.create
+    const { patch, built, published } = values.create
       ? createWorkflowPatch(directory, { ...values, noOtherTests: values['no-other-tests'] })
       : { patch: createPatch(directory, values) };
     process.stdout.write(patch);
+    if (published) process.stderr.write('Add .github to .npmignore too, or npm will publish the workflow with your package.\n');
     if (built) process.stderr.write(`package.json points to ${built}, which is not in Git. If the checks need it, add: --before 'npm run build'\n`);
     if (patch && values.create) process.stderr.write('This workflow has not been run. Open it as a pull request and check that it passes. If it fails only in CI, the usual causes are a missing build step (--before <command>) and tests that expect your timezone.\n');
     if (!patch) process.stderr.write('Tests already run on pull requests. No patch needed.\n');
