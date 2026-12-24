@@ -7,7 +7,6 @@ import { addPullRequestTrigger, inspectWorkflow, isTestScript, pullRequestComman
 
 export const instructionFile = /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.github\/copilot-instructions\.md$|^\.cursorrules$|^\.cursor\/rules\//;
 const hookFile = /^\.husky\/[^_./][^/]*$|^\.githooks\/|^\.?lefthook\.ya?ml$|^\.pre-commit-config\.yaml$|^\.cursor\/hooks\.json$|^\.codex\/hooks\.json$/;
-const lockfiles = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 export const otherCi = /^(?:\.circleci\/config\.ya?ml|\.travis\.yml|\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitrise\.yml|Jenkinsfile|\.buildkite\/|\.woodpecker(?:\/|\.ya?ml$)|\.drone\.yml|\.cirrus\.yml)/;
@@ -72,12 +71,14 @@ export function readPackage({ files, read }) {
   }
 }
 
+export const lockfileOf = { npm: ['package-lock.json', 'npm-shrinkwrap.json'], pnpm: ['pnpm-lock.yaml'], yarn: ['yarn.lock'], bun: ['bun.lock', 'bun.lockb'] };
+
 export function packageManagerOf({ files }, { packageManager }) {
   const declared = packageManager?.split('@')[0];
-  if (['npm', 'pnpm', 'yarn', 'bun'].includes(declared)) return declared;
-  if (files.includes('pnpm-lock.yaml')) return 'pnpm';
-  if (files.includes('yarn.lock')) return 'yarn';
-  return files.includes('bun.lock') || files.includes('bun.lockb') ? 'bun' : 'npm';
+  const locked = Object.keys(lockfileOf).filter((name) => lockfileOf[name].some((path) => files.includes(path)));
+  // The lockfile shows what the repository really installs with, even when package.json names another tool.
+  if (lockfileOf[declared] && (locked.includes(declared) || locked.length !== 1)) return declared;
+  return ['pnpm', 'yarn', 'bun'].find((name) => locked.includes(name)) ?? 'npm';
 }
 
 function layoutReasons({ files, read }, manifest) {
@@ -161,7 +162,7 @@ export function audit(directory, ref = 'HEAD') {
 
   const patchCandidates = workflows.filter(({ status }) => status === 'candidate').map(({ path }) => path);
   const instructions = files.filter((path) => instructionFile.test(path));
-  const locks = files.filter((path) => lockfiles.includes(path));
+  const locks = files.filter((path) => Object.values(lockfileOf).flat().includes(path));
   const hooks = files.filter((path) => hookFile.test(path)
     || (path === '.claude/settings.json' && read(path).includes('"hooks"')));
 

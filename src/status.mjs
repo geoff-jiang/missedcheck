@@ -243,13 +243,18 @@ function repeatable(source, manifest) {
     locked = false;
     items.push(fail('Dependencies are locked', 'a fresh install may get different versions', error.message));
   }
+  const manager = packageManagerOf(source, manifest);
+  const declaredManager = manifest.packageManager?.split('@')[0];
+  if (declaredManager && declaredManager !== manager) {
+    items.push(fail('One package manager is used', `package.json names ${declaredManager}, but the committed lockfile is for ${manager}`, `Remove "packageManager" from package.json, or set it to the ${manager} version you use. Check what CI and deployment install with first.`));
+  }
   const nodeFile = ['.nvmrc', '.node-version', '.tool-versions', 'mise.toml', '.mise.toml'].find((path) => files.includes(path));
   const declared = nodeFile ?? (manifest.volta?.node || manifest.engines?.node || manifest.devEngines?.runtime ? 'package.json' : undefined);
   items.push(declared ? pass('The Node version is declared', declared) : fail('The Node version is declared', 'no file says which version to use', 'Add a .nvmrc with the version you use, or the current LTS version from nodejs.org.'));
 
   const guides = files.filter((path) => /^(?:README|CONTRIBUTING|AGENTS|CLAUDE)(?:\.\w+)?$/i.test(path) || /^\.github\/CONTRIBUTING\.md$/i.test(path));
   const guideText = guides.map(read).join('\n');
-  const setup = availableCommands(source, manifest.scripts, packageManagerOf(source, manifest)).find(({ name }) => /^(?:setup|bootstrap)$/.test(name));
+  const setup = availableCommands(source, manifest.scripts, manager).find(({ name }) => /^(?:setup|bootstrap)$/.test(name));
   if (setup || locked) items.push(pass('Setup is one command', setup?.command ?? installs ?? 'there is nothing to install'));
 
   const names = serviceVariables(source);

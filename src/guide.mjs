@@ -63,18 +63,19 @@ export function readGuide(directory, ref = 'HEAD', askGitHub = undefined) {
   return { status, report, manifest, source, choices, gaps, work, recommended, manager: packageManagerOf(source, manifest), instructions: readInstructions(source) };
 }
 
-function levels({ work, gaps, recommended }) {
+function levels({ work, gaps, recommended, status }) {
+  const unsure = status.sections.safety.some(({ name, status: result }) => name.startsWith('Pull requests run') && result === 'unknown');
   const text = [
     [1, 'Connect', 'Claude runs your checks before it finishes, and AGENTS.md says how', work[1]],
     [2, 'Enforce', 'pull requests run the same checks', work[2]],
     [3, 'Fill gaps', gaps.length ? `add ${gaps.map((gap) => gapNames[gap]).join(', ')}` : 'add missing kinds of check', work[3]],
     [4, 'Strengthen', 'turn repeated review comments and past bugs into checks', true],
   ];
-  return text.map(([level, name, what, open]) => `   - Level ${level}, ${name.toLowerCase()}: ${what}.${open ? '' : ' Already done.'}${level === recommended ? ' **Recommended.**' : ''}`).join('\n');
+  return text.map(([level, name, what, open]) => `   - Level ${level}, ${name.toLowerCase()}: ${what}.${open ? '' : level === 2 && unsure ? ' This tool could not tell whether they do, so check the workflow.' : ' Already done.'}${level === recommended ? ' **Recommended.**' : ''}`).join('\n');
 }
 
 const reasons = {
-  1: 'the checks exist and pull requests run them, but nothing makes Claude run them before it says "done"',
+  1: 'the checks exist, but nothing makes Claude run them before it says "done"',
   2: 'you already have tests, but a pull request can be merged without passing every check',
 };
 const reasonFor = ({ recommended, gaps }) => reasons[recommended]
@@ -96,7 +97,7 @@ function questions(guide) {
 }
 
 // Small repairs that need no decision. Shorter instructions and new checks have their own steps.
-const alsoFix = new Set(['Instructions match the repo', 'Claude loads every AGENTS.md', 'The Node version is declared', 'Keys and service addresses are listed', 'Secrets stay out of Git']);
+const alsoFix = new Set(['One package manager is used', 'Instructions match the repo', 'Claude loads every AGENTS.md', 'The Node version is declared', 'Keys and service addresses are listed', 'Secrets stay out of Git']);
 
 function setup(guide) {
   const { gaps, manager, report, status, choices, source, work } = guide;

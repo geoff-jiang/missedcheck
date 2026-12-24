@@ -1,10 +1,9 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
-import { audit, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { audit, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
 import { isCheck } from './hook.mjs';
 import { neverPasses, scriptsReachedBy } from './workflow.mjs';
 
-const lockfile = { npm: /^(?:package-lock|npm-shrinkwrap)\.json$/, pnpm: /^pnpm-lock\.yaml$/, yarn: /^yarn\.lock$/, bun: /^bun\.lockb?$/ };
 
 const checksQuery = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -50,7 +49,7 @@ export function testWorkflow(source, manifest, before = [], run = ['test']) {
   const { files, read } = source;
   const manager = packageManagerOf({ files }, manifest);
   const nothingToInstall = !['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'workspaces'].some((key) => Object.keys(manifest[key] ?? {}).length);
-  const locked = files.some((file) => lockfile[manager].test(file));
+  const locked = files.some((file) => lockfileOf[manager].includes(file));
   if (!locked && !(manager === 'npm' && nothingToInstall)) {
     throw new NeedsChoice(`Commit a ${manager} lockfile first, so every run installs the same versions.`);
   }

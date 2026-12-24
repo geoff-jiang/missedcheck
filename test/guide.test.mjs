@@ -134,3 +134,24 @@ test('every handoff prints, and the ones about comments follow the choice', (t) 
   assert.match(unknown.stderr, /risks, failing, instructions/);
   assert.equal(cli(repo, 'handoff', 'risks').status, 0);
 });
+
+test('the committed lockfile decides the package manager, and a disagreement is reported', (t) => {
+  const repo = fixture(t);
+  write(repo, 'package.json', JSON.stringify({ name: 'app', private: true, packageManager: 'pnpm@10.11.0', scripts: { lint: 'eslint src' }, devDependencies: { eslint: '9.0.0' } }));
+  write(repo, 'package-lock.json', '{}');
+  commit(repo);
+  const text = formatGuide(read(repo));
+  assert.match(text, /package\.json names pnpm, but the committed lockfile is for npm/);
+  assert.match(text, /hook --finish 'npm run lint'/);
+  assert.match(text, /pass +Dependencies are locked/);
+});
+
+test('level 2 is not called done when the workflow is unclear', (t) => {
+  const repo = matureRepo(t);
+  assert.match(formatGuide(read(repo)), /Level 2.* Already done\./);
+  write(repo, workflow, testWorkflow.replace('push:', 'pull_request:').replace('- run: npm test', "- run: npm run verify\n        if: github.actor != 'someone'"));
+  commit(repo);
+  const text = formatGuide(read(repo));
+  assert.match(text, /Level 2.*could not tell/);
+  assert.doesNotMatch(text, /Level 2.* Already done/);
+});
