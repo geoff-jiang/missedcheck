@@ -26,7 +26,7 @@ Record each area in ${choicesPath} like this, keeping what is already there:
 
 Sort them into: the code is wrong, the test is out of date, or the setup is missing something. Show me the list with your recommendation for each before you change anything, because an old test may describe behaviour I still want.
 
-Do not delete, skip, or loosen a check to make it pass. If one should go, ask me. ${small}`,
+Do not delete, skip, or loosen a check to make it pass. If one should go, ask me. ${small} When a command passes again, make sure the one command that runs every check includes it.`,
   }),
   instructions: ({ instructionFiles, words }) => ({
     title: 'Shorten the agent instructions',

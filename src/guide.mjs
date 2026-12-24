@@ -95,6 +95,9 @@ function questions(guide) {
   return asked;
 }
 
+// Small repairs that need no decision. Shorter instructions and new checks have their own steps.
+const alsoFix = new Set(['Instructions match the repo', 'Claude loads every AGENTS.md', 'The Node version is declared', 'Keys and service addresses are listed', 'Secrets stay out of Git']);
+
 function setup(guide) {
   const { gaps, manager, report, status, choices, source, work } = guide;
   const steps = [];
@@ -114,6 +117,8 @@ ${missing}${gaps.includes('lint') ? `\n   - ${choices.oldProblems ? oldProblems[
     FAIL: `${testsRun.fix?.startsWith(self) ? `Try \`${testsRun.fix.replace(/ > \S+$/, '')} | git apply\`, or w` : 'W'}rite a workflow for the one command with \`${self} patch --create --run verify | git apply\`. If it exits with code 2, it needs a decision. Read its message.`,
   }[testsRun.status];
   steps.push(`**Level 2${work[2] ? '' : ', only if you added a new check'}.** Pull requests must run the same command. ${how}`);
+  const also = [...status.sections.agents, ...status.sections.safety].filter(({ status: result, name, fix }) => result === 'FAIL' && fix && alsoFix.has(name));
+  if (also.length) steps.push(`**With level 1, also fix:**\n${also.map(({ name, reason, fix }) => `   - ${name}: ${reason}. ${fix}`).join('\n')}`);
   return steps.map((step) => `- ${step}`).join('\n');
 }
 
@@ -191,17 +196,17 @@ ${facts}\`\`\`
 
 Keep this to a few minutes. Work on a clean checkout and install the dependencies. Run each existing check once and list every failure, not only the first. Look for what a scan cannot see: checks this tool missed, tests that prove little, and where a bug would hurt most.
 
-If a check already fails, fix it only when the setup is the problem, such as a missing build step. Otherwise connect the checks that pass, tell the developer how many fail and which, and use the "failing" handoff. The repository is not protected until they pass.
+If a check already fails, fix it only when the setup is the problem, such as a missing build step. Otherwise connect only the commands that pass: leave a failing one out of \`verify\`, or it would block every session and pull request. Tell the developer how many tests fail and which, and recommend the "failing" handoff first. It puts the command back once it passes. Until then, the repository is not protected.
 
 ## 3. Ask once
 
-${asked.length ? `Send one message: two or three sentences on what you found, then these questions in your own words. Say that "yes to all" accepts every recommendation. Wait for the answer.
+${asked.length ? `Send one message: two or three sentences on what you found, then these questions in your own words. Say that "yes to all" accepts every recommendation, and that a yes lets you push branches and open pull requests, but not merge them. Wait for the answer.
 
 ${asked.map((question, index) => `${index + 1}. ${question}`).join('\n\n')}` : `The developer already answered, in ${choicesPath}. Do not ask again. Tell them what you will set up.`}
 
 ## 4. Set up what they chose
 
-Use a branch and one pull request for each level, unless the levels cannot pass separately. Save the answers in ${choicesPath}, and keep anything already in it:
+Level 3 gets its own pull request. Levels 1 and 2 share one, based on the first when they need it. Push them and open them. Save the answers in ${choicesPath}, and keep anything already in it:
 
 \`\`\`json
 ${JSON.stringify({ level: choices.level ?? recommended, oldProblems: choices.oldProblems ?? 'block-new', comments: choices.comments ?? 'noise', reviewedAt: status.revision.slice(0, 12), ...(choices.areas?.length ? { areas: choices.areas } : {}) }, null, 2)}
@@ -212,6 +217,12 @@ ${setup(guide)}
 ## 5. Prove it
 
 For each new check, plant a small bug that it should catch, run it, and see it fail. Do the same in the pull request, so the failure shows on GitHub. Remove the bug and see it pass. Tell the developer what you planted and what caught it.
+
+A session loads hooks when it starts, so yours may not have the new one. Run the finish hook yourself with a planted bug. It should print a "block" decision:
+
+\`\`\`sh
+echo "{\\"session_id\\":\\"proof\\",\\"cwd\\":\\"$PWD\\"}" | node .claude/hooks/missedcheck.mjs finish
+\`\`\`
 
 ## 6. Block merging, only after a separate yes
 

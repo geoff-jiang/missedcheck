@@ -224,7 +224,7 @@ export const realSecrets = (text) => [...text.matchAll(secretLine)]
 function secrets({ files, read }, usesServices) {
   const name = 'Secrets stay out of Git';
   const leaked = files.filter((path) => envFile.test(path) && !envSample.test(path) && !sample.test(path) && realSecrets(read(path)).length);
-  if (leaked.length) return fail(name, `${some(leaked)} looks like it holds a real secret`, `Replace the secrets in ${some(leaked)}, then remove the file from Git. Removing it alone is not enough, because it stays in the history.`);
+  if (leaked.length) return fail(name, `${some(leaked)} looks like it holds a real secret`, `Ask the owner to replace the secrets in ${some(leaked)}, then remove the file from Git. Removing it alone is not enough, because it stays in the history.`);
   const ignored = files.includes('.gitignore') && /^\/?(?:\*\*\/)?(?:\.env(?:\*|\.\*)?|\*\.env)\s*$/m.test(read('.gitignore'));
   if (ignored) return pass(name, '.gitignore covers .env');
   return usesServices ? fail(name, '.gitignore does not cover .env', 'Add ".env" to .gitignore.') : pass(name, 'no committed secrets were found');
@@ -245,7 +245,7 @@ function repeatable(source, manifest) {
   }
   const nodeFile = ['.nvmrc', '.node-version', '.tool-versions', 'mise.toml', '.mise.toml'].find((path) => files.includes(path));
   const declared = nodeFile ?? (manifest.volta?.node || manifest.engines?.node || manifest.devEngines?.runtime ? 'package.json' : undefined);
-  items.push(declared ? pass('The Node version is declared', declared) : fail('The Node version is declared', 'no file says which version to use', 'Add a .nvmrc with the Node version you use.'));
+  items.push(declared ? pass('The Node version is declared', declared) : fail('The Node version is declared', 'no file says which version to use', 'Add a .nvmrc with the version you use, or the current LTS version from nodejs.org.'));
 
   const guides = files.filter((path) => /^(?:README|CONTRIBUTING|AGENTS|CLAUDE)(?:\.\w+)?$/i.test(path) || /^\.github\/CONTRIBUTING\.md$/i.test(path));
   const guideText = guides.map(read).join('\n');
