@@ -29,6 +29,8 @@ test('a repository is protected only when every safety item passes', (t) => {
   const status = read(repo);
   assert.equal(status.protected, true, formatStatus(status));
   assert.match(formatStatus(status), /SAFETY: protected\n/);
+  assert.match(formatStatus(status), /NEXT: test your riskiest code[\s\S]*handoff risks/);
+  assert.match(formatStatus({ ...status, areas: 2 }), /NEXT: nothing to fix\. 2 risky areas are recorded/);
 
   for (const [github, expected] of [
     [{ ...passing, required: { missing: 'gh is not signed in' } }, 'unknown'],

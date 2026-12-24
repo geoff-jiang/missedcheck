@@ -30,6 +30,9 @@ npx skills add geoff-jiang/missedcheck
 You also choose whether to fix old problems now or only block new ones, and whether to clean up
 comments. Your agent recommends an answer to each question.
 
+In [trials on four small repos](docs/evidence/four-repos.md), the diagnosis took under a minute
+and the setup took 2 to 7 minutes.
+
 ## See where you stand
 
 `missedcheck status` reads your repo and changes nothing. It never guesses: what it can't
@@ -56,7 +59,7 @@ It also finds instructions Claude never sees. A `CLAUDE.md` at the root
 
 | Command | What it does | Seen working |
 | --- | --- | --- |
-| `start` | Prints a guide for your coding agent, based on what your repo is missing | [Tests](test/guide.test.mjs) |
+| `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
 | `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |

@@ -266,6 +266,7 @@ function repeatable(source, manifest) {
 export function readStatus(directory, ref = 'HEAD', askGitHub = readGitHub) {
   const report = audit(directory, ref);
   const source = openRevision(directory, report.revision);
+  const choices = readChoices(source);
   const manifest = readPackage(source);
   const { items: setup, secrets: secretsItem } = repeatable(source, manifest);
   const workspace = Boolean(manifest.workspaces) || source.files.includes('pnpm-workspace.yaml');
@@ -277,7 +278,7 @@ export function readStatus(directory, ref = 'HEAD', askGitHub = readGitHub) {
   const all = [secretsItem, command, ...blocking, ...guidance, ...setup];
   const next = all.find(({ status }) => status === 'FAIL') ?? all.find(({ status }) => status === 'unknown');
   const isProtected = sections.safety.every(({ status }) => status === 'pass');
-  return { revision: report.revision, protected: isProtected, sections, new: findNew(source, manifest, readChoices(source)), next };
+  return { revision: report.revision, protected: isProtected, sections, new: findNew(source, manifest, choices), areas: choices?.areas.length ?? 0, next };
 }
 
 const line = ({ status, name, reason }) => `  ${status.padEnd(8)} ${name}: ${reason}\n`;
@@ -301,13 +302,14 @@ ${lines.map((text) => `  ${text}\n`).join('')}
 `;
 }
 
-export function formatStatus({ revision, protected: isProtected, sections, new: added, next }) {
+export function formatStatus({ revision, protected: isProtected, sections, new: added, areas, next }) {
   return `Commit ${revision.slice(0, 7)}. Uncommitted changes are not included.
 
 SAFETY: ${isProtected ? 'protected' : 'not protected yet'}
 ${sections.safety.map(line).join('')}
 AGENT-FRIENDLINESS
 ${sections.agents.map(line).join('')}
-${added ? formatNew(added) : ''}${next ? `NEXT: ${next.name}\n  ${next.fix.trim()}` : 'NEXT: check that a planted bug in your riskiest code is caught.'}
+${added ? formatNew(added) : ''}${next ? `NEXT: ${next.name}\n  ${next.fix.trim()}` : areas ? `NEXT: nothing to fix. ${areas} risky ${areas === 1 ? 'area is' : 'areas are'} recorded in ${choicesPath}.`
+    : `NEXT: test your riskiest code. Give your agent the output of:\n  ${self} handoff risks`}
 `;
 }
