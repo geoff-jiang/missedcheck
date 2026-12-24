@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util';
+import { audit, createPatch, NeedsChoice } from '../src/audit.mjs';
+import { createWorkflowPatch } from '../src/create.mjs';
+import { formatHistory, readHistory } from '../src/history.mjs';
+import { createHookPatch } from '../src/hook.mjs';
+import { formatAdvice, formatAudit } from '../src/format.mjs';
+
+const usage = `Usage: mergeproof <command> [checkout] [options]
+
+Commands:
+  audit    List the checks, hooks, and instructions in a revision (--json for data)
+  patch    Print a patch that adds pull_request to an existing test workflow
+  hook     Print a patch that makes Claude Code run your checks before it finishes
+  history  Print past review comments, fixes, and written rules for your agent to turn into checks
+  advice   Print a summary of open questions to share with your coding agent
+
+Options:
+  --ref <commit>       Revision to read (default: HEAD; uncommitted changes are ignored)
+  --workflow <path>    Workflow to patch when the audit needs your decision
+  --create             Write a new pull request test workflow when none exists
+  --no-other-tests     With --create: you checked that no other service tests pull requests
+  --before <command>   With --create: step to run between install and tests (repeatable)
+  --finish <command>   Check that must pass before the agent finishes (repeatable)
+  --edit <command>     Check to run on each edited file; the path is added at the end
+  --keep-existing      Keep a finish hook the repository already has
+  --json               Print the audit as JSON
+  --help               Show this help
+
+Exit codes: 0 done, 1 error, 2 a maintainer decision is needed
+`;
+
+function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      ref: { type: 'string' },
+      workflow: { type: 'string' },
+      create: { type: 'boolean' },
+      'no-other-tests': { type: 'boolean' },
+      before: { type: 'string', multiple: true },
+      finish: { type: 'string', multiple: true },
+      edit: { type: 'string' },
+      'keep-existing': { type: 'boolean' },
+      json: { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) return process.stdout.write(usage);
+  const [command, directory = '.', ...extra] = positionals;
+  if (!['audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (values.json && command !== 'audit') throw new Error('--json only applies to audit');
+  if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
+  if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
+  if ((values['no-other-tests'] || values.before) && !values.create) throw new Error('--no-other-tests and --before only apply to patch --create');
+  if (values.create && values.workflow !== undefined) throw new Error('Use either --create or --workflow, not both');
+
+  if (command !== 'hook' && (values.finish || values.edit !== undefined || values['keep-existing'])) {
+    throw new Error('--finish, --edit, and --keep-existing only apply to hook');
+  }
+
+  if (command === 'hook') {
+    const { patch, removed, format } = createHookPatch(directory, { ...values, keepExisting: values['keep-existing'] });
+    process.stdout.write(patch);
+    for (const duplicate of removed) process.stderr.write(`Removes a duplicate hook: ${duplicate}\n`);
+    if (patch && format) process.stderr.write(`After applying it, match your code style so your own checks accept the new files:\n  ${format}\n`);
+    if (!patch) process.stderr.write('These hooks are already installed. No patch needed.\n');
+    return;
+  }
+  if (command === 'history') {
+    const history = readHistory(directory, values.ref);
+    process.stdout.write(formatHistory(history));
+    if (history.reviews.missing) process.stderr.write(`Review comments were not collected because ${history.reviews.missing}.\n`);
+    process.stderr.write('This includes text from reviews and commits. Read it before you share it.\n');
+    return;
+  }
+  if (command === 'patch') {
+    const patch = values.create ? createWorkflowPatch(directory, { ...values, noOtherTests: values['no-other-tests'] }) : createPatch(directory, values);
+    process.stdout.write(patch);
+    if (patch && values.create) process.stderr.write('This workflow has not been run. Open it as a pull request and check that it passes. If the tests need a build or generated files first, add --before <command>.\n');
+    if (!patch) process.stderr.write('Tests already run on pull requests. No patch needed.\n');
+    return;
+  }
+  const report = audit(directory, values.ref);
+  if (values.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  else process.stdout.write(command === 'audit' ? formatAudit(report) : formatAdvice(report));
+}
+
+try {
+  main();
+} catch (error) {
+  process.stderr.write(`${error.message}\n`);
+  process.exitCode = error instanceof NeedsChoice ? 2 : 1;
+}

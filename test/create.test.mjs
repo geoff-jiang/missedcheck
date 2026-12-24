@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parse } from 'yaml';
+import { outsideChecks, testWorkflow } from '../src/create.mjs';
+import { cli, fixture, git, run, workflow, write } from './helpers.mjs';
+
+const source = (files) => ({ files: Object.keys(files), read: (path) => files[path] });
+const steps = (files, manifest = {}) => parse(testWorkflow(source(files), manifest)).jobs.test.steps.map(({ run: command, uses }) => command ?? uses);
+
+test('--create writes a workflow the audit then sees, and refuses to guess', (t) => {
+  const repo = fixture(t);
+  assert.match(cli(repo, 'patch', '--create').stderr, /Extend it instead/);
+
+  git(repo, 'rm', '-q', workflow);
+  git(repo, 'commit', '-qm', 'Remove CI');
+  const undecided = cli(repo, 'patch', '--create');
+  assert.equal(undecided.status, 2);
+  assert.equal(undecided.stdout, '');
+  assert.match(undecided.stderr, /no origin remote.*--no-other-tests/);
+
+  const patch = cli(repo, 'patch', '--create', '--no-other-tests');
+  assert.equal(patch.status, 0, patch.stderr);
+  assert.equal(run(repo, 'git', ['apply', '--index', '-'], patch.stdout).status, 0);
+  git(repo, 'commit', '-qm', 'Add tests');
+  assert.equal(JSON.parse(cli(repo, 'audit', '--json').stdout).workflows[0].status, 'present');
+  assert.equal(cli(repo, 'patch', '--create', '--no-other-tests').stdout, '');
+
+  git(repo, 'rm', '-qr', '.github');
+  write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'jest --watch' } }));
+  git(repo, 'commit', '-qam', 'Watch');
+  assert.match(cli(repo, 'patch', '--create', '--no-other-tests').stderr, /never finish/);
+});
+
+test('the new workflow installs with the package manager the repository uses', () => {
+  assert.deepEqual(steps({ 'package-lock.json': '' }), ['actions/checkout@v7', 'actions/setup-node@v7', 'npm ci', 'npm run test']);
+  assert.deepEqual(steps({ 'pnpm-lock.yaml': '' }, { packageManager: 'pnpm@11.0.0' }).slice(1, 4), ['pnpm/action-setup@v6', 'actions/setup-node@v7', 'pnpm install --frozen-lockfile']);
+  assert.deepEqual(steps({ 'yarn.lock': '# yarn lockfile v1' }).slice(2), ['yarn install --frozen-lockfile', 'yarn run test']);
+  assert.deepEqual(steps({ 'yarn.lock': '__metadata:' }).slice(2), ['corepack enable', 'yarn install --immutable', 'yarn run test']);
+  assert.deepEqual(steps({ 'bun.lock': '' }).slice(1), ['oven-sh/setup-bun@v2', 'actions/setup-node@v7', 'bun install --frozen-lockfile', 'bun run test']);
+  assert.match(testWorkflow(source({ 'package-lock.json': '', '.nvmrc': '24' }), {}), /node-version-file: \.nvmrc/);
+  const before = ['npm run build: all', 'echo "$HOME"'];
+  assert.deepEqual(parse(testWorkflow(source({ 'package-lock.json': '' }), {}, before)).jobs.test.steps.slice(3).map((step) => step.run), [...before, 'npm run test']);
+  assert.throws(() => steps({ 'pnpm-lock.yaml': '' }), /pnpm version/);
+  assert.throws(() => steps({}), /lockfile/);
+});
+
+test('the new workflow reuses the commits a repository already pins actions to', () => {
+  const pin = `actions/checkout@${'a'.repeat(40)} # v7.0.1`;
+  const text = testWorkflow(source({ 'package-lock.json': '', '.github/workflows/release.yml': `steps:\n  - uses: actions/checkout@v4\n  - uses: ${pin}\n  - uses: actions/setup-node@v4\n` }), {});
+  assert.ok(text.includes(`uses: ${pin}\n`));
+  assert.ok(text.includes('uses: actions/setup-node@v7\n'));
+});
+
+test('checks from other services are reported, and GitHub Actions runs are not', () => {
+  const pull = (...nodes) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } });
+  assert.deepEqual(outsideChecks([
+    pull({ context: 'ci/circleci: test' }, { name: 'build', checkSuite: { app: { name: 'GitHub Actions' }, workflowRun: { id: '1' } } }),
+    pull({ name: 'unit', checkSuite: { app: { name: 'Buildkite' }, workflowRun: null } }),
+    { commits: { nodes: [{ commit: { statusCheckRollup: null } }] } },
+  ]), ['Buildkite: unit', 'ci/circleci: test']);
+});

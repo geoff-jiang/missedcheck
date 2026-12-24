@@ -1,0 +1,167 @@
+import { readFileSync } from 'node:fs';
+import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
+import { runsTests, scriptsReachedBy } from './workflow.mjs';
+import { instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+
+const settingsPath = '.claude/settings.json';
+const scriptPath = '.claude/hooks/mergeproof.mjs';
+const aggregateNames = ['verify', 'validate', 'check', 'ci'];
+const partNames = [['lint', 'lint:check', 'lint:all'], ['check'], ['typecheck', 'type-check', 'typecheck:all'], ['test', 'test:all']];
+const rewritesFiles = /(?:^|\s)--(?:write|fix)\b/;
+const prohibition = /\b(?:never|don't|do not|avoid)\b/i;
+
+const runScript = { npm: 'npm run', pnpm: 'pnpm run', yarn: 'yarn run', bun: 'bun run' };
+const runBinary = { npm: 'npx --no-install', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx --no-install' };
+const linters = [
+  ['@biomejs/biome', 'biome check --no-errors-on-unmatched --files-ignore-unknown=true'],
+  ['oxlint', 'oxlint --no-error-on-unmatched-pattern'],
+  ['eslint', 'eslint --no-warn-ignored'],
+  ['prettier', 'prettier --check --ignore-unknown'],
+];
+const formatters = [['@biomejs/biome', 'biome check --write'], ['oxfmt', 'oxfmt'], ['prettier', 'prettier --write']];
+
+export function availableCommands({ files, read }, scripts, manager) {
+  const commands = Object.keys(scripts).map((name) => ({ name, command: `${runScript[manager]} ${name}`, source: 'package.json' }));
+  for (const [path, runner] of [['justfile', 'just'], ['Justfile', 'just'], ['Makefile', 'make']]) {
+    if (!files.includes(path)) continue;
+    for (const [, name] of read(path).matchAll(/^([A-Za-z][\w-]*)[^:=\n]*:(?!=)/gm)) commands.push({ name, command: `${runner} ${name}`, source: path });
+  }
+  return commands;
+}
+
+function mentions(source, { name, command }) {
+  const [runner] = command.split(' ');
+  const pattern = new RegExp(`\\b${runner} (?:run )?${name}(?![\\w:-])`);
+  let recommended = 0;
+  let where;
+  for (const path of source.files.filter((file) => instructionFile.test(file))) {
+    for (const sentence of source.read(path).split(/\n|(?<=[.;])\s/)) {
+      if (!pattern.test(sentence)) continue;
+      if (prohibition.test(sentence)) return { prohibitedIn: path };
+      recommended += 1;
+      where ??= path;
+    }
+  }
+  return { recommended, where };
+}
+
+export function recommendHooks(source, manifest) {
+  const manager = packageManagerOf(source, manifest);
+  const available = availableCommands(source, manifest.scripts, manager);
+  const skipped = [];
+
+  const finish = available
+    .filter(({ name, source: definedIn }) => aggregateNames.includes(name)
+      && (definedIn !== 'package.json' || runsTests(manifest.scripts[name], manifest.scripts)))
+    .map((option) => ({ ...option, ...mentions(source, option) }))
+    .filter((option) => {
+      if (option.prohibitedIn) skipped.push({ command: option.command, reason: `${option.prohibitedIn} says not to run it` });
+      return !option.prohibitedIn;
+    })
+    .sort((a, b) => Boolean(b.recommended) - Boolean(a.recommended)
+      || aggregateNames.indexOf(a.name) - aggregateNames.indexOf(b.name))
+    .map(({ command, source: definedIn, where, recommended }) => ({
+      commands: [command],
+      reason: recommended ? `defined in ${definedIn}, and ${where} tells agents to use it` : `defined in ${definedIn}`,
+    }));
+
+  const { scripts } = manifest;
+  const usable = partNames.map((names) => names.find((name) => scripts[name] && !rewritesFiles.test(scripts[name])
+    && !finish.some(({ commands }) => commands.includes(`${runScript[manager]} ${name}`)))).filter(Boolean);
+  const parts = usable.filter((name) => !usable.some((other) => other !== name && scriptsReachedBy(scripts[other], scripts).has(name)))
+    .map((name) => available.find((option) => option.name === name && option.source === 'package.json'));
+  if (parts.length) finish.push({ commands: parts.map(({ command }) => command), reason: `package.json defines ${parts.map(({ name }) => name).join(', ')}` });
+
+  const dependencies = { ...manifest.dependencies, ...manifest.devDependencies };
+  const linter = linters.find(([name]) => name in dependencies);
+  const edit = linter && { command: `${runBinary[manager]} ${linter[1]}`, reason: `package.json depends on ${linter[0]}` };
+  return { finish, edit, skipped };
+}
+
+const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+export function hookCommandLine({ finish: [best], edit }) {
+  if (!best) return undefined;
+  return ['mergeproof hook', ...best.commands.map((command) => `--finish ${quote(command)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
+}
+
+const withoutDirectoryChange = (command) => command.trim().replace(/^cd "?\$\{?CLAUDE_PROJECT_DIR\}?"? && /, '');
+
+function isDuplicate(event, command, { finish, edit }) {
+  if (typeof command !== 'string') return false;
+  const plain = withoutDirectoryChange(command);
+  if (event === 'Stop') return plain.split(/\s*&&\s*/).every((part) => finish.includes(part));
+  const onEditedFile = plain.match(/^jq -r (['"]?)\.tool_input\.file_path\1 \| xargs (.+)$/);
+  return Boolean(edit) && onEditedFile?.[2] === edit;
+}
+
+function mergeSettings(text, choice) {
+  let settings;
+  try {
+    settings = text === undefined ? {} : JSON.parse(text);
+    if (Object.values(settings.hooks ?? {}).some((groups) => groups.some((group) => !Array.isArray(group.hooks)))) throw new Error();
+  } catch {
+    throw new NeedsChoice(`${settingsPath} is not valid hook configuration. Fix it, commit it, and run this again.`);
+  }
+
+  const removed = [];
+  const hooks = {};
+  for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
+    hooks[event] = groups.map((group) => ({
+      ...group,
+      hooks: group.hooks.filter(({ command }) => {
+        if (command?.includes(scriptPath)) return false;
+        if (!['Stop', 'PostToolUse'].includes(event) || !isDuplicate(event, command, choice)) return true;
+        removed.push(command);
+        return false;
+      }),
+    })).filter((group) => group.hooks.length);
+  }
+  if (hooks.Stop?.length && !choice.keepExisting) {
+    throw new NeedsChoice(`${settingsPath} already has a finish hook that is not a duplicate. Add --keep-existing to run both, or remove it first.`);
+  }
+
+  const add = (event, mode, timeout, extra = {}) => {
+    hooks[event] = [...(hooks[event] ?? []), {
+      ...extra,
+      hooks: [{ type: 'command', command: `node "$CLAUDE_PROJECT_DIR"/${scriptPath} ${mode}`, timeout }],
+    }];
+  };
+  add('SessionStart', 'start', 60);
+  if (choice.edit) add('PostToolUse', 'edit', 90, { matcher: 'Edit|Write' });
+  // Longer than the script's own limit, because a hook that Claude Code times out does not block.
+  add('Stop', 'finish', 660);
+
+  const kept = Object.fromEntries(Object.entries(hooks).filter(([, groups]) => groups.length));
+  const indent = text?.match(/^([ \t]+)"/m)?.[1] ?? '  ';
+  return { text: `${JSON.stringify({ ...settings, hooks: kept }, null, indent)}\n`, removed };
+}
+
+function hookScript({ finish, edit }) {
+  return readFileSync(new URL('./claude-hook.mjs', import.meta.url), 'utf8')
+    .replace('const finishCommands = [];', () => `const finishCommands = ${JSON.stringify(finish)};`)
+    .replace("const editCommand = '';", () => `const editCommand = ${JSON.stringify(edit ?? '')};`);
+}
+
+export function createHookPatch(directory, { ref = 'HEAD', finish = [], edit, keepExisting = false } = {}) {
+  const source = openRevision(directory, ref);
+  if (!finish.length || [...finish, edit ?? 'none'].some((command) => !command.trim())) {
+    const suggestion = hookCommandLine(recommendHooks(source, readPackage(source)));
+    throw new NeedsChoice(suggestion
+      ? `Choose what must pass before the agent can finish. Recommended for this repository:\n\n  ${suggestion}\n\nRun "audit" to see why, and the alternatives.`
+      : 'Choose what must pass before the agent can finish with --finish <command>. No verify, lint, or test command was found to recommend.');
+  }
+
+  const current = (path) => (source.files.includes(path) ? source.read(path) : undefined);
+  const settings = mergeSettings(current(settingsPath), { finish, edit, keepExisting });
+  const patch = [[scriptPath, hookScript({ finish, edit })], [settingsPath, settings.text]]
+    .filter(([path, after]) => current(path) !== after)
+    .map(([path, after]) => createTwoFilesPatch(
+      current(path) === undefined ? '/dev/null' : `a/${path}`, `b/${path}`, current(path) ?? '', after, '', '',
+      { headerOptions: FILE_HEADERS_ONLY },
+    )).join('');
+  const manifest = readPackage(source);
+  const formatter = formatters.find(([name]) => name in { ...manifest.dependencies, ...manifest.devDependencies });
+  const format = formatter && `${runBinary[packageManagerOf(source, manifest)]} ${formatter[1]} ${scriptPath} ${settingsPath}`;
+  return { patch, removed: settings.removed, format };
+}
