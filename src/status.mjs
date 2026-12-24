@@ -1,8 +1,9 @@
 import { posix } from 'node:path';
 import { audit, git, instructionFile, localChecks, missingScripts, openRevision, otherCi, packageManagerOf, readPackage } from './audit.mjs';
 import { testWorkflow } from './create.mjs';
+import { choicesPath, findNew, readChoices } from './choices.mjs';
 import { gh, gitHubRepository, openGitHub } from './history.mjs';
-import { availableCommands } from './hook.mjs';
+import { availableCommands, command as self } from './hook.mjs';
 import { scriptsReachedBy } from './workflow.mjs';
 
 const pass = (name, reason) => ({ status: 'pass', name, reason });
@@ -81,8 +82,8 @@ function pullRequestTests({ files }, { workflows, package: { testScripts }, patc
   if (!testScripts.length) return fail(name, 'package.json has no test script', 'Add a first test and a "test" script.');
   const pushed = workflows.find(({ status, testsEveryBranch }) => testsEveryBranch && ['candidate', 'unclear'].includes(status));
   const existing = workflows.find(({ status }) => ['candidate', 'unclear'].includes(status));
-  const command = patchCandidates.length === 1 ? 'missedcheck patch > ci.patch'
-    : existing ? `missedcheck patch --workflow ${existing.path} > ci.patch` : 'missedcheck patch --create > ci.patch';
+  const command = patchCandidates.length === 1 ? `${self} patch > ci.patch`
+    : existing ? `${self} patch --workflow ${existing.path} > ci.patch` : `${self} patch --create > ci.patch`;
   return fail(name, pushed ? `${pushed.path} tests every push, but not pull requests from forks` : 'no workflow does', command);
 }
 
@@ -114,14 +115,14 @@ function safety(source, report, github) {
     const name = 'Pull requests run your other checks';
     const { skippedChecks, skippedChecksKnown } = report;
     if (!skippedChecksKnown) items.push(unknown(name, 'part of a workflow cannot be read', 'Check that lint, type and format checks run on pull requests.'));
-    else if (skippedChecks.length) items.push(fail(name, `they skip ${skippedChecks.join(', ')}`, `missedcheck patch --create ${skippedChecks.map((script) => `--run ${script}`).join(' ')} > checks.patch`));
+    else if (skippedChecks.length) items.push(fail(name, `they skip ${skippedChecks.join(', ')}`, `${self} patch --create ${skippedChecks.map((script) => `--run ${script}`).join(' ')} > checks.patch`));
     else items.push(pass(name, 'no lint, type or format script is skipped'));
   }
   return [...items, freshClone(github, tests), mergeBlocking(github, tests, report)];
 }
 
 // Copies used as data, not instructions for this repository.
-const sample = /(?:^|\/)(?:node_modules|vendor|fixtures?|__fixtures__|__tests__|tests?|templates?|examples?)\//;
+export const sample = /(?:^|\/)(?:node_modules|vendor|fixtures?|__fixtures__|__tests__|tests?|templates?|examples?)\//;
 const claudeFile = /(?:^|\/)CLAUDE\.md$/;
 const agentsFile = /(?:^|\/)AGENTS\.md$/;
 
@@ -276,18 +277,37 @@ export function readStatus(directory, ref = 'HEAD', askGitHub = readGitHub) {
   const all = [secretsItem, command, ...blocking, ...guidance, ...setup];
   const next = all.find(({ status }) => status === 'FAIL') ?? all.find(({ status }) => status === 'unknown');
   const isProtected = [...sections.safety, command, ...guidance].every(({ status }) => status === 'pass');
-  return { revision: report.revision, protected: isProtected, sections, next };
+  return { revision: report.revision, protected: isProtected, sections, new: findNew(source, manifest, readChoices(source)), next };
 }
 
 const line = ({ status, name, reason }) => `  ${status.padEnd(8)} ${name}: ${reason}\n`;
 
-export function formatStatus({ revision, protected: isProtected, sections, next }) {
+function formatNew({ folders, packages, scripts, areas, unreadable }) {
+  const lines = [
+    ...folders.map(({ folder, files, tested }) => `${folder}/ (${files} ${files === 1 ? 'file' : 'files'}, ${tested ? 'has tests' : 'no tests'})`),
+    ...packages.map((path) => `${path} is a new package`),
+    ...(scripts.length ? [`new scripts: ${some(scripts)}`] : []),
+    ...areas.map(({ path, risk, reason }) => `${path}${risk ? ` (${risk})` : ''}: ${reason}`),
+    ...unreadable.map((commit) => `cannot compare with ${commit}, because that commit is not in this checkout`),
+  ];
+  return `NEW SINCE LAST REVIEW
+${lines.map((text) => `  ${text}\n`).join('')}
+  Paste this to your agent:
+  "Look only at what is new: ${[...folders.map(({ folder }) => folder), ...packages, ...areas.map(({ path }) => path)].join(', ') || 'the changes since the last review'}. Say which
+  parts could lose money, data or access if they broke, and recommend tests for those. Ask me
+  what correct means before writing them. Then set "reviewedAt" in ${choicesPath} to the
+  latest commit on the default branch, and update the risky areas."
+
+`;
+}
+
+export function formatStatus({ revision, protected: isProtected, sections, new: added, next }) {
   return `Commit ${revision.slice(0, 7)}. Uncommitted changes are not included.
 
 SAFETY: ${isProtected ? 'protected' : 'not protected yet'}
 ${sections.safety.map(line).join('')}
 AGENT-FRIENDLINESS
 ${sections.agents.map(line).join('')}
-${next ? `NEXT: ${next.name}\n  ${next.fix.trim()}` : 'NEXT: check that a planted bug in your riskiest code is caught.'}
+${added ? formatNew(added) : ''}${next ? `NEXT: ${next.name}\n  ${next.fix.trim()}` : 'NEXT: check that a planted bug in your riskiest code is caught.'}
 `;
 }

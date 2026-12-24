@@ -3,6 +3,10 @@ import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { neverPasses, runsTests, scriptsReachedBy } from './workflow.mjs';
 import { git, instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 
+// npx does not put the command on the PATH, so suggestions must repeat it.
+// shortcut: runs from GitHub, change to "npx missedcheck" when it is on npm
+export const command = process.env.npm_command === 'exec' ? 'npx github:geoff-jiang/missedcheck' : 'missedcheck';
+
 const settingsPath = '.claude/settings.json';
 const scriptPath = '.claude/hooks/missedcheck.mjs';
 const aggregateNames = ['verify', 'validate', 'check', 'ci'];
@@ -90,7 +94,7 @@ const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 export function hookCommandLine({ finish: [best], edit }) {
   if (!best) return undefined;
-  return ['missedcheck hook', ...best.commands.map((command) => `--finish ${quote(command)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
+  return [`${command} hook`, ...best.commands.map((check) => `--finish ${quote(check)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
 }
 
 const withoutDirectoryChange = (command) => command.trim().replace(/^cd "?\$\{?CLAUDE_PROJECT_DIR\}?"? && /, '');

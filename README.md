@@ -2,14 +2,62 @@
 
 # missedcheck
 
-Finds the checks your repo is missing, and prints small patches to add them.
-For example: tests that never run on pull requests, or a coding agent that says
-"done" while the tests fail.
+Makes your repo safer for coding agents, with your own agent as the guide.
 
-## Features
+Tell your agent:
+
+> Run `npx github:geoff-jiang/missedcheck start` and walk me through it.
+
+It explains what your repo is missing, recommends what to do, and asks you once. Then it sets
+up only what you approve, and plants a bug to show that each new check works. For example, it
+fixes tests that never run on pull requests, or an agent that says "done" while tests fail.
+
+You can also install it as a skill, and then just ask your agent to make the repo safer:
+
+```sh
+npx skills add geoff-jiang/missedcheck
+```
+
+## What you choose
+
+| Level | Result |
+| --- | --- |
+| 1. Connect | Claude runs your checks before it finishes |
+| 2. Enforce | Pull requests run the same checks |
+| 3. Fill gaps | Missing tests, type checks, linting or formatting are added |
+| 4. Strengthen | Repeated review comments and past bugs become checks |
+
+You also choose whether to fix old problems now or only block new ones, and whether to clean up
+comments. Your agent recommends an answer to each question.
+
+## See where you stand
+
+`missedcheck status` reads your repo and changes nothing. It never guesses: what it can't
+check is "unknown". Merge rules are read with the [GitHub CLI](https://cli.github.com).
+
+```text
+SAFETY: not protected yet
+  FAIL     Claude runs your checks before finishing: no finish hook is committed
+  pass     Pull requests run your tests: .github/workflows/test.yml
+  FAIL     A failing check blocks merging: main requires no checks
+
+NEXT: Claude runs your checks before finishing
+  missedcheck hook --finish 'npm run verify' > hook.patch
+```
+
+Run it again as the project grows. Your choices are kept in `missedcheck.json`, so it can list
+new folders without tests and risky areas that changed a lot.
+
+It also finds instructions Claude never sees. A `CLAUDE.md` at the root
+[hides every nested `AGENTS.md`](docs/evidence/instruction-loading.md).
+
+## Commands
 
 | Command | What it does | Seen working |
 | --- | --- | --- |
+| `start` | Prints a guide for your coding agent, based on what your repo is missing | [Tests](test/guide.test.mjs) |
+| `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
+| `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
 | `patch` | Makes your existing tests run on pull requests too | [A bug without it: no checks](https://github.com/geoff-jiang/altcha/pull/2). [The same bug with it: caught](https://github.com/geoff-jiang/altcha/pull/3) |
 | `patch --create` | Writes a pull request test workflow when you have none | [Passes on good code](https://github.com/geoff-jiang/math/pull/1), [catches a bug](https://github.com/geoff-jiang/math/pull/2). Also in [jsdiff](https://github.com/geoff-jiang/jsdiff/pull/2), [uPlot](https://github.com/geoff-jiang/uPlot/pull/2), and [Free-LLM](https://github.com/geoff-jiang/Free-LLM/pull/2) |
@@ -26,7 +74,7 @@ and never edits your files or runs your scripts. When it isn't sure, it asks.
 **Works with** Git repos that have a `package.json` at the root. Workflow patches need
 GitHub Actions. Hooks need Claude Code on macOS or Linux.
 
-## Use
+## Use it without an agent
 
 Needs Node 22 or later and Git. It isn't on npm yet, so install it from GitHub:
 

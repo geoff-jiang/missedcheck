@@ -1,3 +1,5 @@
+import { command as self } from './hook.mjs';
+
 const statusText = {
   present: 'tests are wired to pull requests',
   candidate: 'can be patched',
@@ -41,7 +43,7 @@ function skipped({ skippedChecks }) {
   return `${list(skippedChecks.map((name) => `\`${name}\` is in package.json, but no pull request workflow runs it`))}
 If they pass today, add them:
 
-    missedcheck patch --create ${skippedChecks.map((name) => `--run ${name}`).join(' ')} > checks.patch
+    ${self} patch --create ${skippedChecks.map((name) => `--run ${name}`).join(' ')} > checks.patch
 `;
 }
 
@@ -98,6 +100,6 @@ ${list([report.package.path, ...report.package.lockfiles, ...report.instructions
 ## Not known from this checkout
 
 ${list(report.unknowns)}
-To apply a workflow decision: \`missedcheck patch --ref ${report.revision} --workflow <path>\`
+To apply a workflow decision: \`${self} patch --ref ${report.revision} --workflow <path>\`
 `;
 }

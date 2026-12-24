@@ -5,12 +5,17 @@ import { createWorkflowPatch } from '../src/create.mjs';
 import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
+import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 
 const usage = `Usage: missedcheck <command> [checkout] [options]
 
+Tell your coding agent: "Run missedcheck start and walk me through it."
+
 Commands:
+  start    Print a guide for your coding agent, based on what this repository is missing
   status   Say what protects this repository, what does not, and what to do next
+  handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
   audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
   hook     Print a patch that makes Claude Code run your checks before it finishes
@@ -51,8 +56,10 @@ function main() {
     },
   });
   if (values.help) return process.stdout.write(usage);
-  const [command, directory = '.', ...extra] = positionals;
-  if (!['status', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  const [command, ...rest] = positionals;
+  const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
+  const [directory = '.', ...extra] = rest;
+  if (!['start', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
   if (values.json && !['audit', 'status'].includes(command)) throw new Error('--json only applies to audit and status');
   if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
   if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
@@ -72,6 +79,8 @@ function main() {
     if (!patch) process.stderr.write('These hooks are already installed. No patch needed.\n');
     return;
   }
+  if (command === 'start') return process.stdout.write(formatGuide(readGuide(directory, values.ref)));
+  if (command === 'handoff') return process.stdout.write(formatHandoff(handoff, readGuide(directory, values.ref)));
   if (command === 'status') {
     const status = readStatus(directory, values.ref);
     process.stdout.write(values.json ? `${JSON.stringify(status, null, 2)}\n` : formatStatus(status));
