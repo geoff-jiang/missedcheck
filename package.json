@@ -1,5 +1,5 @@
 {
-  "name": "mergeproof",
+  "name": "missedcheck",
   "version": "0.1.0",
   "description": "Find gaps in how a repo checks its changes, and print small patches to close them",
   "keywords": [
@@ -13,11 +13,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/geoff-jiang/mergeproof.git"
+    "url": "git+https://github.com/geoff-jiang/missedcheck.git"
   },
   "type": "module",
   "bin": {
-    "mergeproof": "bin/mergeproof.mjs"
+    "missedcheck": "bin/missedcheck.mjs"
   },
   "files": [
     "bin/",

@@ -4,7 +4,7 @@ import { runsTests, scriptsReachedBy } from './workflow.mjs';
 import { instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 
 const settingsPath = '.claude/settings.json';
-const scriptPath = '.claude/hooks/mergeproof.mjs';
+const scriptPath = '.claude/hooks/missedcheck.mjs';
 const aggregateNames = ['verify', 'validate', 'check', 'ci'];
 const partNames = [['lint', 'lint:check', 'lint:all'], ['check'], ['typecheck', 'type-check', 'typecheck:all'], ['test', 'test:all']];
 const rewritesFiles = /(?:^|\s)--(?:write|fix)\b/;
@@ -82,7 +82,7 @@ const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 export function hookCommandLine({ finish: [best], edit }) {
   if (!best) return undefined;
-  return ['mergeproof hook', ...best.commands.map((command) => `--finish ${quote(command)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
+  return ['missedcheck hook', ...best.commands.map((command) => `--finish ${quote(command)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
 }
 
 const withoutDirectoryChange = (command) => command.trim().replace(/^cd "?\$\{?CLAUDE_PROJECT_DIR\}?"? && /, '');

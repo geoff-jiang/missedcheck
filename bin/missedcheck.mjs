@@ -6,7 +6,7 @@ import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
 
-const usage = `Usage: mergeproof <command> [checkout] [options]
+const usage = `Usage: missedcheck <command> [checkout] [options]
 
 Commands:
   audit    List the checks, hooks, and instructions in a revision (--json for data)

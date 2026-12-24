@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# mergeproof
+# missedcheck
 
 Finds gaps in how a repo checks its changes and prints small patches to close
 them: tests that skip pull requests, and coding agents that finish without
@@ -14,21 +14,21 @@ the audit says so.
 Needs Node 22 or later and Git. It isn't on npm yet, so install it from GitHub:
 
 ```sh
-npm install --global github:geoff-jiang/mergeproof
+npm install --global github:geoff-jiang/missedcheck
 ```
 
 Then, in the repo you want to check:
 
 ```sh
-mergeproof audit                  # what checks, hooks, and instructions exist
-mergeproof patch > upgrade.patch  # propose the change
+missedcheck audit                  # what checks, hooks, and instructions exist
+missedcheck patch > upgrade.patch  # propose the change
 git apply --check upgrade.patch && git apply upgrade.patch
 ```
 
 If no workflow tests pull requests at all, write one:
 
 ```sh
-mergeproof patch --create > tests.patch
+missedcheck patch --create > tests.patch
 ```
 
 It uses your package manager and your `test` script. First it looks at the checks on
@@ -43,7 +43,7 @@ you merge it.
 from, and prints the command to paste. For example:
 
 ```sh
-mergeproof hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
+missedcheck hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
 git apply hook.patch
 ```
 
@@ -62,7 +62,7 @@ Claude Code in the repo. macOS and Linux only.
 ### Find checks worth adding
 
 ```sh
-mergeproof history > history.md
+missedcheck history > history.md
 ```
 
 Collects written rules, repeated fixes, reverts, and review comments, with
@@ -78,7 +78,7 @@ The other commands read committed files only. The CLI never edits the checkout o
 
 `patch` exits with code 2 when it needs a decision, for example when a workflow
 uses secrets or two workflows qualify. Pass `--workflow <path>` to decide. To get
-help from your coding agent first, share the output of `mergeproof advice`.
+help from your coding agent first, share the output of `missedcheck advice`.
 It contains file paths, job names, and command names, but no other file contents.
 
 ## Develop

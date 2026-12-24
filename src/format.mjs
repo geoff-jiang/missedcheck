@@ -86,6 +86,6 @@ ${list([report.package.path, ...report.package.lockfiles, ...report.instructions
 ## Not known from this checkout
 
 ${list(report.unknowns)}
-To apply a workflow decision: \`mergeproof patch --ref ${report.revision} --workflow <path>\`
+To apply a workflow decision: \`missedcheck patch --ref ${report.revision} --workflow <path>\`
 `;
 }

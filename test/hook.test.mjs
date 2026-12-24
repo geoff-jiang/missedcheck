@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { cli, fixture, git, run, write } from './helpers.mjs';
 
 const settingsPath = '.claude/settings.json';
-const scriptPath = '.claude/hooks/mergeproof.mjs';
+const scriptPath = '.claude/hooks/missedcheck.mjs';
 const settingsOf = (repo) => JSON.parse(readFileSync(join(repo, settingsPath), 'utf8'));
 
 function install(repo, ...args) {
@@ -149,7 +149,7 @@ test('recommendations follow the instructions and end in a command that works', 
   const { finish, skipped, run: line } = JSON.parse(cli(repo, 'audit', '--json').stdout).hookRecommendations;
   assert.deepEqual(finish.map(({ commands }) => commands), [['just verify'], ['npm run test']]);
   assert.deepEqual(skipped.map(({ command }) => command), ['just check']);
-  assert.equal(line, "mergeproof hook --finish 'just verify'");
+  assert.equal(line, "missedcheck hook --finish 'just verify'");
   const undecided = cli(repo, 'hook');
   assert.equal(undecided.status, 2);
   assert.match(undecided.stderr, /--finish 'just verify'/);
@@ -188,5 +188,5 @@ test('the patch says how to format the new files when the repository checks form
   assert.equal(cli(repo, 'hook', '--finish', 'npm test').stderr, '');
   write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'jest' }, devDependencies: { prettier: '3' } }));
   git(repo, 'commit', '-qam', 'Add prettier');
-  assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /npx --no-install prettier --write \.claude\/hooks\/mergeproof\.mjs \.claude\/settings\.json/);
+  assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /npx --no-install prettier --write \.claude\/hooks\/missedcheck\.mjs \.claude\/settings\.json/);
 });
