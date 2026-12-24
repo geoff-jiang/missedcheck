@@ -84,9 +84,6 @@ function layoutReasons({ files, read }, manifest) {
   const reasons = [];
   const pnpmWorkspace = files.includes('pnpm-workspace.yaml') && parse(read('pnpm-workspace.yaml'))?.packages;
   if (manifest.workspaces || pnpmWorkspace) reasons.push(workspaceLayout);
-  if (!files.includes('tsconfig.json') && !manifest.devDependencies?.typescript && !manifest.dependencies?.typescript) {
-    reasons.push('no TypeScript setup was found');
-  }
   return reasons;
 }
 

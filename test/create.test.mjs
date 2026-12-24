@@ -41,7 +41,8 @@ test('the new workflow installs with the package manager the repository uses', (
   const before = ['npm run build: all', 'echo "$HOME"'];
   assert.deepEqual(parse(testWorkflow(source({ 'package-lock.json': '' }), {}, before)).jobs.test.steps.slice(3).map((step) => step.run), [...before, 'npm run test']);
   assert.throws(() => steps({ 'pnpm-lock.yaml': '' }), /pnpm version/);
-  assert.throws(() => steps({}), /lockfile/);
+  assert.throws(() => steps({}, { devDependencies: { mocha: '12' } }), /lockfile/);
+  assert.deepEqual(steps({}).slice(1), ['actions/setup-node@v7', 'npm run test'], 'nothing to install');
 });
 
 test('the new workflow reuses the commits a repository already pins actions to', () => {

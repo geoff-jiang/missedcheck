@@ -49,7 +49,9 @@ function pinActions(text, { files, read }) {
 export function testWorkflow(source, manifest, before = [], run = ['test']) {
   const { files, read } = source;
   const manager = packageManagerOf({ files }, manifest);
-  if (!files.some((file) => lockfile[manager].test(file))) {
+  const nothingToInstall = !['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'workspaces'].some((key) => Object.keys(manifest[key] ?? {}).length);
+  const locked = files.some((file) => lockfile[manager].test(file));
+  if (!locked && !(manager === 'npm' && nothingToInstall)) {
     throw new NeedsChoice(`Commit a ${manager} lockfile first, so every run installs the same versions.`);
   }
   if (manager === 'pnpm' && !manifest.packageManager && !manifest.devEngines?.packageManager) {
@@ -62,7 +64,7 @@ export function testWorkflow(source, manifest, before = [], run = ['test']) {
           ${versionFile ? `node-version-file: ${versionFile}` : 'node-version: lts/*'}
 `;
   const setup = {
-    npm: `${node}          cache: npm\n      - run: npm ci\n`,
+    npm: locked ? `${node}          cache: npm\n      - run: npm ci\n` : node,
     pnpm: `      - uses: pnpm/action-setup@v6\n${node}          cache: pnpm\n      - run: pnpm install --frozen-lockfile\n`,
     // Corepack supplies the declared Yarn version, and must run after Node is installed.
     yarn: berry ? `${node}      - run: corepack enable\n      - run: yarn install --immutable\n`
@@ -117,7 +119,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
   if (workflows.some(({ status }) => status === 'present')) return { patch: '' };
   const existing = workflows.filter(({ status }) => status === 'candidate' || status === 'unclear');
   if (existing.length) {
-    throw new NeedsChoice(`A workflow already runs tests after a push. Extend it instead with "patch --workflow <path>":\n${existing.map((workflow) => `  ${workflow.path}`).join('\n')}`);
+    throw new NeedsChoice(`A workflow already runs tests after a push. Extend it instead with "patch --workflow <path>":\n${existing.map((workflow) => `  ${workflow.path}`).join('\n')}\nIf it also publishes or uses secrets, write a separate one with "patch --create --run test".`);
   }
   if (source.files.includes(path)) throw new Error(`${path} already exists`);
   const { test } = manifest.scripts;
