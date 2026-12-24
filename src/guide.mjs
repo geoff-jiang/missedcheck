@@ -171,7 +171,7 @@ You are the developer's coding agent. Tell them the state below in plain words. 
 \`\`\`text
 ${facts}\`\`\`
 
-If an item is FAIL or unknown, explain it and offer the NEXT step.
+${Object.keys(choices).length ? '' : `${choicesPath} is missing, so \`${self} status\` cannot list what is new. Offer to add it with { "reviewedAt": "${status.revision.slice(0, 12)}" }.\n\n`}If an item is FAIL or unknown, explain it and offer the NEXT step.
 ${merge.status === 'FAIL' ? `\n## Block merging, only after a yes\n\n${mergeBlocking}\n\n## Longer work\n` : ''}
 For longer work, offer these prompts, which another agent can run at the same time. Recommend one:
 
@@ -207,11 +207,13 @@ ${asked.map((question, index) => `${index + 1}. ${question}`).join('\n\n')}` : `
 
 ## 4. Set up what they chose
 
-Level 3 gets its own pull request. Levels 1 and 2 share one, based on the first when they need it. Push them and open them. Save the answers in ${choicesPath}, and keep anything already in it:
+**First, commit their answers in ${choicesPath}**, so nobody asks them again. Keep anything already in it:
 
 \`\`\`json
 ${JSON.stringify({ level: choices.level ?? recommended, oldProblems: choices.oldProblems ?? 'block-new', comments: choices.comments ?? 'noise', reviewedAt: status.revision.slice(0, 12), ...(choices.areas?.length ? { areas: choices.areas } : {}) }, null, 2)}
 \`\`\`
+
+Level 3 gets its own pull request. Levels 1 and 2 share one, based on the first when they need it. Push them and open them.
 
 ${setup(guide)}
 

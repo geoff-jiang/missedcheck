@@ -79,6 +79,7 @@ test('answers are not asked for again, and a finished repository gets no invente
   commit(repo);
   const done = formatGuide(read(repo));
   assert.match(done, /do not invent work/);
+  assert.doesNotMatch(done, /missedcheck\.json is missing/);
   assert.match(done, /Block merging, only after a yes/);
   assert.doesNotMatch(done, /Set up what they chose/);
 });

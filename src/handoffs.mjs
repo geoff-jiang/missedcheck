@@ -15,7 +15,7 @@ export const handoffs = {
     title: 'Test the riskiest code',
     text: `Find the 3 to 5 places in this repository where a bug would hurt most: money, login, permissions, or deleting data. For each one, show me the file and what the code does now, recommend what correct should mean, and ask me to confirm. The code may be wrong, so do not assume it is right.
 
-Then open one small pull request per area, with tests for the behaviour I confirmed. Do not change the code under test. If it disagrees with my answer, report that instead. ${proof}
+Then open one small pull request per area, with tests for the behaviour I confirmed. Do not change the code under test. If it disagrees with my answer, report that first, and add the test as a known failure that turns red once the code is fixed, so other work is not blocked. ${proof}
 
 Record each area in ${choicesPath} like this, keeping what is already there:
 { "areas": [{ "path": "src/tax", "risk": "wrong totals", "reviewedAt": "${revision.slice(0, 12)}" }] }`,
@@ -36,9 +36,9 @@ Give every rule one action, and show me the full list to approve before you chan
 - Enforce: a tool can check it. Add the check, with an error message that says how to fix the problem.
 - Move: it matters in one area only. Put it in an AGENTS.md in that folder. Where the repository uses CLAUDE.md, add one next to it that contains "@AGENTS.md", or Claude will not load it.
 - Delete: it is vague, out of date, or something the agent would do anyway. Overviews of the codebase usually belong here.
-- Keep: it is unusual, matters everywhere, and no tool can check it.
+- Keep: it is unusual, matters everywhere, and no tool can check it. Always keep the command that runs every check, because not every agent has the hook.
 
-Delete a rule as "enforced" only after you break it on purpose and the check fails. ${small}`,
+Delete a rule as "enforced" only after you break it on purpose and the check fails. Use at most two pull requests: one that adds the checks, then one that shortens the text.`,
   }),
   comments: ({ comments = 'noise' }) => ({
     title: 'Clean up comments',
