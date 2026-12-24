@@ -1,6 +1,7 @@
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
 
-const scriptCall = /(?:^|&&|\|\||;|\s)(?:npm|pnpm|yarn|bun|nub)\s+(?:(?:run|run-script)\s+["']?(\/\^?[\w:.-]+\*?\/|[\w:.-]+)|(test[\w:.-]*))/gm;
+// "npm test" needs no "run". pnpm, Yarn and Bun allow that for every script.
+const scriptCall = /(?:^|&&|\|\||;|\s)(?:(?:npm|pnpm|yarn|bun|nub)\s+(?:(?:run|run-script)\s+["']?(\/\^?[\w:.-]+\*?\/|[\w:.-]+)|(test[\w:.-]*))|(?:pnpm|yarn|bun|nub)\s+(\w[\w:.-]*))/gm;
 const parallelScripts = /(?:^|\s)(?:run-[ps]|npm-run-all)\s+([^&|;\n]+)/gm;
 const testRunner = /(?:^|\s)(vitest|jest|mocha|uvu|playwright test|node --test|deno test)(?=\s|$)/m;
 const installs = /\b(?:add|install|i)\b/;
@@ -20,9 +21,12 @@ function matchingScripts(name, scripts) {
 }
 
 export function scriptsReachedBy(command, scripts, seen = new Set()) {
-  const called = [...command.matchAll(scriptCall)].map(([, explicit, shorthand]) => explicit ?? shorthand);
+  const called = [...command.matchAll(scriptCall)].map(([, explicit, test, shorthand]) => explicit ?? test ?? shorthand);
   for (const [, names] of command.matchAll(parallelScripts)) called.push(...names.split(/\s+/).map((name) => name.replace(/["']/g, '')));
-  for (const name of called.flatMap((entry) => matchingScripts(entry, scripts))) {
+  // Package managers run "pretest" and "posttest" around "test".
+  const names = called.flatMap((entry) => matchingScripts(entry, scripts))
+    .flatMap((name) => [name, ...[`pre${name}`, `post${name}`].filter((hook) => scripts[hook])]);
+  for (const name of names) {
     if (seen.has(name)) continue;
     seen.add(name);
     scriptsReachedBy(scripts[name], scripts, seen);
@@ -78,14 +82,17 @@ export function pullRequestCommands(text, scripts, anyEvent = false) {
     return undefined;
   }
   const events = eventMap(value.on);
-  if (!anyEvent && !('pull_request' in events) && !runsOnEveryBranch(events)) return '';
+  const onPullRequests = anyEvent || 'pull_request' in events || runsOnEveryBranch(events);
+  if (!onPullRequests && !('pull_request_target' in events)) return '';
+  // Unreadable pull_request_target workflows are almost always bots, such as a CLA check.
+  const unreadable = onPullRequests ? undefined : '';
   const parts = [];
   for (const job of Object.values(value.jobs ?? {})) {
-    if (typeof job?.uses === 'string') return undefined;
+    if (typeof job?.uses === 'string') return unreadable;
     for (const step of asList(job?.steps)) {
-      if (/^\.\//.test(step?.uses ?? '')) return undefined;
+      if (/^\.\//.test(step?.uses ?? '')) return unreadable;
       const run = expandMatrix(typeof step?.run === 'string' ? step.run : '', job.strategy?.matrix);
-      if (run.split(/\n|&&|;/).some((line) => unreadRunner.test(line.trim())) || /\$\{\{\s*matrix\./.test(run)) return undefined;
+      if (run.split(/\n|&&|;/).some((line) => unreadRunner.test(line.trim())) || /\$\{\{\s*matrix\./.test(run)) return unreadable;
       parts.push(step?.name ?? '', step?.uses ?? '', run, ...[...scriptsReachedBy(run, scripts)].flatMap((name) => [name, scripts[name]]));
     }
   }

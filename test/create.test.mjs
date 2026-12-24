@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { outsideChecks, testWorkflow } from '../src/create.mjs';
+import { missingBuild, outsideChecks, testWorkflow } from '../src/create.mjs';
 import { cli, fixture, git, run, workflow, write } from './helpers.mjs';
 
 const source = (files) => ({ files: Object.keys(files), read: (path) => files[path] });
@@ -51,6 +51,14 @@ test('the new workflow reuses the commits a repository already pins actions to',
   assert.ok(text.includes('uses: actions/setup-node@v7\n'));
 });
 
+test('build output the tests may need is pointed out', () => {
+  const files = { files: ['package.json', 'src/index.js'] };
+  const scripts = { test: 'mocha', build: 'rollup -c' };
+  assert.equal(missingBuild(files, { main: './dist/index.js', scripts }), 'dist/index.js');
+  assert.equal(missingBuild(files, { main: 'src/index', scripts }), undefined);
+  assert.equal(missingBuild(files, { bin: { x: 'dist/x.js' }, scripts: { ...scripts, pretest: 'npm run build' } }), undefined);
+});
+
 test('checks from other services are reported, and GitHub Actions runs are not', () => {
   const pull = (...nodes) => ({ commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } });
   assert.deepEqual(outsideChecks([
@@ -82,5 +90,11 @@ test('checks that no pull request runs are listed, and --run adds them', (t) => 
   assert.deepEqual(skipped(['run: npm test'], { lint: 'eslint --fix .' }), [], 'a script that rewrites files is not a check');
   assert.deepEqual(skipped(['run: npx turbo run ci']), [], 'a command it cannot read means it stays silent');
   assert.deepEqual(skipped(['uses: ./.github/actions/verify']), []);
+  assert.deepEqual(skipped(['run: npm test'], { ...scripts, pretest: 'npm run lint' }), ['typecheck'], 'npm runs pretest before test');
+  assert.deepEqual(skipped(['run: pnpm verify'], { ...scripts, verify: 'run-s lint typecheck' }), []);
+  write(repo, '.github/workflows/target.yml', 'on: pull_request_target\njobs:\n  a:\n    steps:\n      - run: npm run lint\n');
+  assert.deepEqual(skipped(['run: npm test']), ['typecheck']);
+  write(repo, '.github/workflows/target.yml', 'on: pull_request_target\njobs:\n  cla:\n    uses: org/cla/.github/workflows/cla.yml@v1\n');
+  assert.deepEqual(skipped(['run: npm test']), ['lint', 'typecheck', 'format:check']);
   assert.deepEqual(skipped(['run: npm test'], scripts, { '.circleci/config.yml': 'version: 2' }), []);
 });

@@ -2,7 +2,7 @@ import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { audit, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
 import { isCheck } from './hook.mjs';
-import { neverPasses } from './workflow.mjs';
+import { neverPasses, scriptsReachedBy } from './workflow.mjs';
 
 const lockfile = { npm: /^(?:package-lock|npm-shrinkwrap)\.json$/, pnpm: /^pnpm-lock\.yaml$/, yarn: /^yarn\.lock$/, bun: /^bun\.lockb?$/ };
 
@@ -87,6 +87,14 @@ jobs:
 ${setup}${before.map((command) => `      - run: ${JSON.stringify(command)}\n`).join('')}${run.map((name) => `      - run: ${manager} run ${name}\n`).join('')}`, source);
 }
 
+// Output the package points to but Git does not have, such as dist/index.js, when the tests do not build it.
+export function missingBuild({ files }, { main, module, bin, scripts }, run = ['test']) {
+  if (!scripts.build || run.some((name) => scriptsReachedBy(`npm run ${name}`, scripts).has('build'))) return undefined;
+  const entries = [main, module, ...(typeof bin === 'object' ? Object.values(bin ?? {}) : [bin])]
+    .filter((entry) => typeof entry === 'string').map((entry) => entry.replace(/^\.\//, ''));
+  return entries.find((entry) => entry && !files.some((file) => file.startsWith(entry)));
+}
+
 const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
 
 export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
@@ -94,6 +102,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
   const source = openRevision(directory, revision);
   const manifest = readPackage(source);
 
+  const built = before ? undefined : missingBuild(source, manifest, run);
   const path = `.github/workflows/pull-request-${label(run ?? ['test'])}.yml`;
   if (run) {
     const { scripts } = manifest;
@@ -102,10 +111,10 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
     const unusable = run.filter((name) => !isCheck(name, scripts));
     if (unusable.length) throw new NeedsChoice(`These scripts change files or never finish, so they cannot be checks: ${unusable.join(', ')}`);
     if (source.files.includes(path)) throw new Error(`${path} already exists`);
-    return patchFor(path, testWorkflow(source, manifest, before, run));
+    return { built, patch: patchFor(path, testWorkflow(source, manifest, before, run)) };
   }
 
-  if (workflows.some(({ status }) => status === 'present')) return '';
+  if (workflows.some(({ status }) => status === 'present')) return { patch: '' };
   const existing = workflows.filter(({ status }) => status === 'candidate' || status === 'unclear');
   if (existing.length) {
     throw new NeedsChoice(`A workflow already runs tests after a push. Extend it instead with "patch --workflow <path>":\n${existing.map((workflow) => `  ${workflow.path}`).join('\n')}`);
@@ -122,5 +131,5 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
     }
     requireNoOtherTests(source.root);
   }
-  return patchFor(path, testWorkflow(source, manifest, before));
+  return { built, patch: patchFor(path, testWorkflow(source, manifest, before)) };
 }
