@@ -63,6 +63,35 @@ function expandMatrix(run, matrix) {
   }).join('\n');
 }
 
+function runsOnEveryBranch(events) {
+  const { branches, tags, 'tags-ignore': tagsIgnore, ...filters } = events.push ?? {};
+  return 'push' in events && !Object.keys(filters).length
+    && (branches ? asList(branches).includes('**') && !branches.some((name) => name.startsWith('!')) : !tags && !tagsIgnore);
+}
+
+// Everything a workflow runs on pull requests, or undefined when part of it cannot be read.
+export function pullRequestCommands(text, scripts, anyEvent = false) {
+  let value;
+  try {
+    ({ value } = parse(text));
+  } catch {
+    return undefined;
+  }
+  const events = eventMap(value.on);
+  if (!anyEvent && !('pull_request' in events) && !runsOnEveryBranch(events)) return '';
+  const parts = [];
+  for (const job of Object.values(value.jobs ?? {})) {
+    if (typeof job?.uses === 'string') return undefined;
+    for (const step of asList(job?.steps)) {
+      if (/^\.\//.test(step?.uses ?? '')) return undefined;
+      const run = expandMatrix(typeof step?.run === 'string' ? step.run : '', job.strategy?.matrix);
+      if (run.split(/\n|&&|;/).some((line) => unreadRunner.test(line.trim())) || /\$\{\{\s*matrix\./.test(run)) return undefined;
+      parts.push(step?.name ?? '', step?.uses ?? '', run, ...[...scriptsReachedBy(run, scripts)].flatMap((name) => [name, scripts[name]]));
+    }
+  }
+  return parts.join('\n');
+}
+
 function eventMap(on) {
   if (typeof on === 'string') return { [on]: null };
   if (Array.isArray(on)) return Object.fromEntries(on.map((event) => [event, null]));
@@ -134,9 +163,7 @@ export function inspectWorkflow(text, scripts) {
     risks.add('it appears to publish, deploy, or release');
   }
 
-  const { branches, tags, 'tags-ignore': tagsIgnore, ...pushFilters } = events.push ?? {};
-  result.testsEveryBranch = 'push' in events && !Object.keys(pushFilters).length
-    && (branches ? asList(branches).includes('**') && !branches.some((name) => name.startsWith('!')) : !tags && !tagsIgnore);
+  result.testsEveryBranch = runsOnEveryBranch(events);
 
   if ('pull_request' in events) {
     result.status = 'present';

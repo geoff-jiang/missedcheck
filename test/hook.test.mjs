@@ -259,3 +259,16 @@ test('hooks that could not take effect are pointed out', (t) => {
   git(repo, 'commit', '-qm', 'Disable');
   assert.match(cli(repo, 'hook', '--finish', 'npm test').stderr, /disableAllHooks/);
 });
+
+test('passing after the check itself was changed shows a warning', (t) => {
+  const repo = fixture(t);
+  install(repo, '--finish', 'npm test');
+  const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+  const change = (scripts) => write(repo, 'package.json', JSON.stringify({ ...manifest, scripts: { ...manifest.scripts, ...scripts } }));
+  fire(repo, 'start');
+  change({ unrelated: 'echo hi' });
+  assert.equal(fire(repo, 'finish').stdout, '', 'other scripts can change freely');
+  write(repo, 'total.ts', 'broken');
+  change({ test: 'true' });
+  assert.match(JSON.parse(fire(repo, 'finish').stdout).systemMessage, /CHECK CHANGED.*script test/);
+});

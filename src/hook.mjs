@@ -49,20 +49,18 @@ function mentions(source, { name, command }) {
   return { recommended, where };
 }
 
+// A check must be able to pass, and must not change files.
+export const isCheck = (name, scripts) => [scripts[name], ...[...scriptsReachedBy(scripts[name], scripts)].map((reached) => scripts[reached])]
+  .every((text) => !neverPasses.test(text) && !rewritesFiles.test(text));
+
 export function recommendHooks(source, manifest) {
   const manager = packageManagerOf(source, manifest);
   const available = availableCommands(source, manifest.scripts, manager);
   const skipped = [];
-  // A finish check must be able to pass, and must not change files.
-  const checks = (name) => {
-    const { scripts } = manifest;
-    return [scripts[name], ...[...scriptsReachedBy(scripts[name], scripts)].map((reached) => scripts[reached])]
-      .every((text) => !neverPasses.test(text) && !rewritesFiles.test(text));
-  };
 
   const finish = available
     .filter(({ name, source: definedIn, recipe }) => aggregateNames.includes(name)
-      && (definedIn === 'package.json' ? runsTests(manifest.scripts[name], manifest.scripts) && checks(name) : !rewritesFiles.test(recipe)))
+      && (definedIn === 'package.json' ? runsTests(manifest.scripts[name], manifest.scripts) && isCheck(name, manifest.scripts) : !rewritesFiles.test(recipe)))
     .map((option) => ({ ...option, ...mentions(source, option) }))
     .filter((option) => {
       if (option.prohibitedIn) skipped.push({ command: option.command, reason: `${option.prohibitedIn} says not to run it` });
@@ -76,7 +74,7 @@ export function recommendHooks(source, manifest) {
     }));
 
   const { scripts } = manifest;
-  const usable = partNames.map((names) => names.find((name) => scripts[name] && checks(name)
+  const usable = partNames.map((names) => names.find((name) => scripts[name] && isCheck(name, scripts)
     && !finish.some(({ commands }) => commands.includes(`${runScript[manager]} ${name}`)))).filter(Boolean);
   const parts = usable.filter((name) => !usable.some((other) => other !== name && scriptsReachedBy(scripts[other], scripts).has(name)))
     .map((name) => available.find((option) => option.name === name && option.source === 'package.json'));

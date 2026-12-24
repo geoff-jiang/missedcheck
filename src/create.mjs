@@ -1,9 +1,9 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { audit, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
+import { isCheck } from './hook.mjs';
 import { neverPasses } from './workflow.mjs';
 
-const path = '.github/workflows/pull-request-tests.yml';
 const lockfile = { npm: /^(?:package-lock|npm-shrinkwrap)\.json$/, pnpm: /^pnpm-lock\.yaml$/, yarn: /^yarn\.lock$/, bun: /^bun\.lockb?$/ };
 
 const checksQuery = `query($owner: String!, $name: String!) {
@@ -37,6 +37,8 @@ function requireNoOtherTests(root) {
   }
 }
 
+const label = (run) => (run.includes('test') ? 'tests' : 'checks');
+
 // A repository that pins actions to commits expects new workflows to do the same.
 function pinActions(text, { files, read }) {
   const workflows = files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)).map(read).join('\n');
@@ -44,7 +46,7 @@ function pinActions(text, { files, read }) {
     workflows.match(new RegExp(`uses: ${action}@[0-9a-f]{40}(?: +#.*)?`))?.[0] ?? tagged);
 }
 
-export function testWorkflow(source, manifest, before = []) {
+export function testWorkflow(source, manifest, before = [], run = ['test']) {
   const { files, read } = source;
   const manager = packageManagerOf({ files }, manifest);
   if (!files.some((file) => lockfile[manager].test(file))) {
@@ -67,7 +69,7 @@ export function testWorkflow(source, manifest, before = []) {
       : `${node}          cache: yarn\n      - run: yarn install --frozen-lockfile\n`,
     bun: `      - uses: oven-sh/setup-bun@v2\n${node}      - run: bun install --frozen-lockfile\n`,
   }[manager];
-  return pinActions(`name: Pull request tests
+  return pinActions(`name: Pull request ${label(run)}
 
 on: pull_request
 
@@ -75,21 +77,33 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  ${label(run) === 'tests' ? 'test' : 'check'}:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-${setup}${before.map((command) => `      - run: ${JSON.stringify(command)}\n`).join('')}      - run: ${manager} run test
-`, source);
+${setup}${before.map((command) => `      - run: ${JSON.stringify(command)}\n`).join('')}${run.map((name) => `      - run: ${manager} run ${name}\n`).join('')}`, source);
 }
 
-export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before } = {}) {
+const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
+
+export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
   const { revision, workflows } = audit(directory, ref);
   const source = openRevision(directory, revision);
   const manifest = readPackage(source);
+
+  const path = `.github/workflows/pull-request-${label(run ?? ['test'])}.yml`;
+  if (run) {
+    const { scripts } = manifest;
+    const missing = run.filter((name) => !scripts[name]);
+    if (missing.length) throw new Error(`package.json does not define: ${missing.join(', ')}`);
+    const unusable = run.filter((name) => !isCheck(name, scripts));
+    if (unusable.length) throw new NeedsChoice(`These scripts change files or never finish, so they cannot be checks: ${unusable.join(', ')}`);
+    if (source.files.includes(path)) throw new Error(`${path} already exists`);
+    return patchFor(path, testWorkflow(source, manifest, before, run));
+  }
 
   if (workflows.some(({ status }) => status === 'present')) return '';
   const existing = workflows.filter(({ status }) => status === 'candidate' || status === 'unclear');
@@ -108,5 +122,5 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
     }
     requireNoOtherTests(source.root);
   }
-  return createTwoFilesPatch('/dev/null', `b/${path}`, '', testWorkflow(source, manifest, before), '', '', { headerOptions: FILE_HEADERS_ONLY });
+  return patchFor(path, testWorkflow(source, manifest, before));
 }

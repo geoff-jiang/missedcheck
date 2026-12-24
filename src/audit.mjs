@@ -2,13 +2,31 @@ import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { parse } from 'yaml';
-import { hookCommandLine, recommendHooks } from './hook.mjs';
-import { addPullRequestTrigger, inspectWorkflow, isTestScript } from './workflow.mjs';
+import { hookCommandLine, isCheck, recommendHooks } from './hook.mjs';
+import { addPullRequestTrigger, inspectWorkflow, isTestScript, pullRequestCommands } from './workflow.mjs';
 
 export const instructionFile = /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.github\/copilot-instructions\.md$|^\.cursorrules$|^\.cursor\/rules\//;
 const hookFile = /^\.husky\/[^_./][^/]*$|^\.githooks\/|^\.?lefthook\.ya?ml$|^\.pre-commit-config\.yaml$|^\.cursor\/hooks\.json$|^\.codex\/hooks\.json$/;
 const lockfiles = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+
+const otherCi = /^(?:\.circleci\/config\.ya?ml|\.travis\.yml|\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitrise\.yml|Jenkinsfile|\.buildkite\/|\.woodpecker(?:\/|\.ya?ml$)|\.drone\.yml|\.cirrus\.yml)/;
+const localChecks = [
+  { names: ['lint', 'lint:check', 'lint:ci', 'lint:all'], covers: /\blint\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|\bxo\b|\bstandard\b/i },
+  { names: ['typecheck', 'type-check', 'check-types', 'check:types', 'types:check', 'typecheck:all'], covers: /type-?check|check[-:]types|\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|\btypes?\b/i },
+  { names: ['format:check', 'format-check', 'check:format', 'check-format', 'fmt:check', 'prettier:check'], covers: /format|\bfmt\b|prettier|\bbiome (?:ci|check|format)\b|\blint\b/i },
+];
+
+// Checks people can run locally that no pull request runs. Says nothing when it cannot be sure.
+export function findSkippedChecks({ files, read }, scripts, workflows) {
+  if (!workflows.length || files.some((path) => otherCi.test(path))) return [];
+  // The other patch already puts a "candidate" or "unclear" workflow on pull requests.
+  const commands = workflows.map(({ path, status }) => pullRequestCommands(read(path), scripts, ['candidate', 'unclear'].includes(status)));
+  if (commands.includes(undefined)) return [];
+  const text = commands.join('\n');
+  return localChecks.filter(({ covers }) => !covers.test(text))
+    .map(({ names }) => names.find((name) => scripts[name] && isCheck(name, scripts))).filter(Boolean);
+}
 
 const unknowns = [
   'GitHub merge requirements are not visible from a checkout, so a check that runs may still not block merging.',
@@ -160,6 +178,7 @@ export function audit(directory, ref = 'HEAD') {
     patchCandidates,
     questions: buildQuestions({ workflows, patchCandidates, instructions, locks, uncovered, source, scripts, workspace: layout.includes(workspaceLayout) }),
     hookRecommendations: { ...recommendations, run: hookCommandLine(recommendations) },
+    skippedChecks: findSkippedChecks(source, scripts, workflows),
     unknowns,
   };
 }

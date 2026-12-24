@@ -20,6 +20,7 @@ Options:
   --workflow <path>    Workflow to patch when the audit needs your decision
   --create             Write a new pull request test workflow when none exists
   --no-other-tests     With --create: you checked that no other service tests pull requests
+  --run <script>       With --create: package script to run instead of "test" (repeatable)
   --before <command>   With --create: step to run between install and tests (repeatable)
   --finish <command>   Check that must pass before the agent finishes (repeatable)
   --edit <command>     Check to run on each edited file; the path is added at the end
@@ -39,6 +40,7 @@ function main() {
       create: { type: 'boolean' },
       'no-other-tests': { type: 'boolean' },
       before: { type: 'string', multiple: true },
+      run: { type: 'string', multiple: true },
       finish: { type: 'string', multiple: true },
       edit: { type: 'string' },
       'keep-existing': { type: 'boolean' },
@@ -52,7 +54,7 @@ function main() {
   if (values.json && command !== 'audit') throw new Error('--json only applies to audit');
   if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
   if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
-  if ((values['no-other-tests'] || values.before) && !values.create) throw new Error('--no-other-tests and --before only apply to patch --create');
+  if ((values['no-other-tests'] || values.before || values.run) && !values.create) throw new Error('--no-other-tests, --before, and --run only apply to patch --create');
   if (values.create && values.workflow !== undefined) throw new Error('Use either --create or --workflow, not both');
 
   if (command !== 'hook' && (values.finish || values.edit !== undefined || values['keep-existing'])) {

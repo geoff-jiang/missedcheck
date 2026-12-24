@@ -45,6 +45,35 @@ function stateFile(name) {
 
 const readState = (name) => (existsSync(stateFile(name)) ? readFileSync(stateFile(name), 'utf8') : undefined);
 
+// What decides whether the finish commands pass: the scripts they reach, and the files that define them.
+function checkDefinitions() {
+  const text = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
+  const definitions = {};
+  for (const path of ['.claude/settings.json', '.claude/hooks/missedcheck.mjs', 'justfile', 'Justfile', 'Makefile']) definitions[path] = text(path);
+  let scripts = {};
+  try {
+    scripts = JSON.parse(text('package.json')).scripts ?? {};
+  } catch {
+    // Without a readable package.json there are no scripts to compare.
+  }
+  const queue = [...finishCommands];
+  while (queue.length) {
+    const words = queue.pop().split(/[^\w:.-]+/);
+    for (const name of Object.keys(scripts).filter((key) => words.includes(key) && !(`script ${key}` in definitions))) {
+      definitions[`script ${name}`] = scripts[name];
+      queue.push(scripts[name]);
+    }
+  }
+  return definitions;
+}
+
+function warnIfChecksChanged() {
+  const before = JSON.parse(readState('checks') ?? '{}');
+  const now = checkDefinitions();
+  const changed = Object.keys(before).filter((name) => before[name] !== now[name]);
+  if (changed.length) reply({ systemMessage: `CHECK CHANGED: the checks pass, but this session changed what they run (${changed.join(', ')}). Review that change before you trust the result.` });
+}
+
 // A hash of every tracked and untracked file, so a commit does not hide unverified work.
 function fingerprint() {
   const scratch = mkdtempSync(join(tmpdir(), 'missedcheck-'));
@@ -123,6 +152,7 @@ async function finish() {
       : `Could not verify this work: \`${command}\` did not run to completion. Fix the setup if you can, then finish again. Do not claim the check passed.`}\n\n${result.output}`);
   }
   writeFileSync(stateFile('passed'), current);
+  warnIfChecksChanged();
 }
 
 async function edit() {
@@ -135,7 +165,9 @@ async function edit() {
 }
 
 function start() {
-  if (readState('start') === undefined) writeFileSync(stateFile('start'), fingerprint());
+  if (readState('start') !== undefined) return;
+  writeFileSync(stateFile('checks'), JSON.stringify(checkDefinitions()));
+  writeFileSync(stateFile('start'), fingerprint());
 }
 
 try {

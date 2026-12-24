@@ -36,6 +36,15 @@ function hookAdvice({ finish, edit, skipped, run }) {
   ]) + `\nTo get this as a patch:\n\n    ${run} > hook.patch\n`;
 }
 
+function skipped({ skippedChecks }) {
+  if (!skippedChecks.length) return '- None found. Lint, type, and format scripts were compared with what this tool could read.\n';
+  return `${list(skippedChecks.map((name) => `\`${name}\` is in package.json, but no pull request workflow runs it`))}
+If they pass today, add them:
+
+    missedcheck patch --create ${skippedChecks.map((name) => `--run ${name}`).join(' ')} > checks.patch
+`;
+}
+
 export function formatAudit(report) {
   const { package: pkg } = report;
   return `# Repository audit
@@ -50,6 +59,9 @@ Revision: ${report.revision}
 ## Workflows
 
 ${list(report.workflows.map(workflowLine))}
+## Checks pull requests skip
+
+${skipped(report)}
 ## Agent instructions
 
 ${list(report.instructions.map((path) => `\`${path}\``))}
