@@ -70,32 +70,37 @@ export default {
       // Two files with their own text, which can disagree.
       twoTexts: claudeAtRoot && instructions.includes('AGENTS.md') && !pointsAt('CLAUDE.md', read('CLAUDE.md'), source.files),
       // Claude Code does not load a nested AGENTS.md when the root CLAUDE.md is the only file it reads.
-      hidden: claudeAtRoot ? instructions.filter((path) => path.endsWith('/AGENTS.md') && !instructions.includes(`${posix.dirname(path)}/CLAUDE.md`)).map((path) => posix.dirname(path)) : [],
+      hidden: claudeAtRoot ? instructions.filter((path) => path.endsWith('/AGENTS.md') && !/(?:^|\/)(?:skills?|\.[^/]+)\//.test(path) && !instructions.includes(`${posix.dirname(path)}/CLAUDE.md`)).map((path) => posix.dirname(path)) : [],
       claudeAtRoot,
+      // A job that already runs lint, which is where one more check fits. A job that calls another workflow has no steps of its own.
+      job: workflows.flatMap(({ path, jobs }) => jobs.map(({ id, runs }) => ({ file: path, id, runs }))).find(({ id, runs }) => runs.includes('lint') && !id.includes('/')),
     };
     return { applies: true, why, key, fill };
   },
 
-  steps({ dead, long, runScript, hasManifest, checkScript, twoTexts, hidden, claudeAtRoot }) {
+  steps({ dead, long, runScript, hasManifest, checkScript, twoTexts, hidden, claudeAtRoot, job }) {
     const script = 'scripts/check-instructions.mjs';
+    const place = job ? `the ${code(job.id)} job in ${code(job.file)}, which runs lint` : 'a pull request job';
+    const needs = ' That job must check out the whole repository, because the script reads the files Git tracks.';
     const wire = !hasManifest
-      ? `Run it in the repository's own check command or in a pull request job.`
+      ? `Run it in the repository's own check command or in ${place}.${needs}`
       : checkScript
-        ? `Add ${code(`"check:instructions": "node ${script}"`)} to ${code('scripts')} in package.json, and append ${code(`&& ${runScript} check:instructions`)} to ${code('check')}, which is now ${code(checkScript)}. Make sure a pull request job runs ${code(`${runScript} check`)}.`
-        : `Add ${code(`"check:instructions": "node ${script}"`)} to ${code('scripts')} in package.json. This repository has no ${code('check')} script, so also add a step that runs ${code(`${runScript} check:instructions`)} to a pull request job.`;
+        ? `Add ${code(`"check:instructions": "node ${script}"`)} to ${code('scripts')} in package.json, and append ${code(`&& ${runScript} check:instructions`)} to ${code('check')}, which is now ${code(checkScript)}. Make sure a pull request job runs ${code(`${runScript} check`)}.${needs}`
+        : `Add ${code(`"check:instructions": "node ${script}"`)} to ${code('scripts')} in package.json. This repository has no ${code('check')} script, so also add a step that runs ${code(`${runScript} check:instructions`)} to ${place}.${needs}`;
     return [
-      ...(dead.length ? [`Fix or delete each dead reference, and check whether the advice around it is still true:\n${dead.map((reference) => `   - ${where(reference)}`).join('\n')}`] : []),
+      ...(dead.length ? [`Fix or delete each dead reference, and check whether the advice around it is still true. A dead path inside a folder tour or a stack list goes away with the next step:\n${dead.map((reference) => `   - ${where(reference)}`).join('\n')}`] : []),
       `Delete what the code already shows: folder tours, lists of the stack, and general advice.${long.length ? ` Start with ${long.map(({ file, lines }) => `${code(file)} (${lines} lines)`).join(' and ')} and bring it under ${maxLines}.` : ''} Write every deletion in the pull request, so a reviewer can bring one back.`,
       `Move a rule that is only about one folder into an ${code('AGENTS.md')} in that folder.${claudeAtRoot ? ` Claude Code does not load it while the root ${code('CLAUDE.md')} is the file it reads, so put a ${code('CLAUDE.md')} that holds only ${code('@AGENTS.md')} next to it.${hidden.length ? ` These folders have an ${code('AGENTS.md')} and no ${code('CLAUDE.md')} beside it, so Claude Code does not see them: ${hidden.slice(0, shown).map((dir) => code(dir)).join(', ')}${hidden.length > shown ? ` and ${hidden.length - shown} more` : ''}.` : ''}` : ''}`,
-      `For a rule that a lint rule can enforce, write the lint rule and delete the text.`,
+      `For a rule that a lint rule can enforce, turn that lint rule on and delete the text. If the rule is off or only a warning here and existing code would fail it, keep the text.`,
       `Keep the commands an agent cannot guess, surprising local rules, and one-way doors such as deploys, migrations and deleting data.`,
       ...(twoTexts ? [`${code('AGENTS.md')} and ${code('CLAUDE.md')} both hold text. Move what only ${code('CLAUDE.md')} says into ${code('AGENTS.md')}, then make ${code('CLAUDE.md')} one line, ${code('@AGENTS.md')}, or a link: ${code('ln -sf AGENTS.md CLAUDE.md')}. Either way the text counts once.`] : []),
       `Copy ${example('check-instructions.mjs')} to ${code(script)}. It lists each dead path and script with file and line, and fails when a root file is over ${maxLines} lines. It reads Git's tracked files and needs no install. ${wire}`,
     ];
   },
 
-  proof({ sample, runScript, hasManifest, checkScript }) {
-    const command = code(!hasManifest ? 'node scripts/check-instructions.mjs' : `${runScript} ${checkScript ? 'check' : 'check:instructions'}`);
+  proof({ sample }) {
+    // The package script needs the repository's install, and the script itself needs none.
+    const command = code('node scripts/check-instructions.mjs');
     if (!sample) {
       return `Add a line with a backticked path that does not exist, such as ${code('`docs/not-here.md`')}, to the root instruction file and run ${command}. Expected: it fails and names that file and line. Remove the line.`;
     }
@@ -104,6 +109,6 @@ export default {
   },
 
   undo() {
-    return `Revert the pull request. Delete ${code('scripts/check-instructions.mjs')} and its line in ${code('check')} if you want only the check gone. The text that was cut is in Git history: ${code('git log -p -- AGENTS.md')}.`;
+    return `Revert the pull request. To remove only the check, delete ${code('scripts/check-instructions.mjs')}, its script in package.json and the step that runs it. The text that was cut is in Git history: ${code('git log -p -- AGENTS.md')}.`;
   },
 };

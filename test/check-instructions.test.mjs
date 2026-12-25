@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
 import checkInstructions from '../src/playbooks/check-instructions.mjs';
-import { commitAll, fixture, git, run, write, writeWorkflow } from './helpers.mjs';
+import { commitAll, fixture, git, pullRequestJobs, run, write, writeWorkflow } from './helpers.mjs';
 
 // The baseline repository with a src folder, so that a missing file in it is a rename and not another place.
 function project(t) {
@@ -75,7 +75,7 @@ test('the path is read from the folder of a nested instruction file too', (t) =>
 
 test('a script that no package.json defines is dead, and a placeholder or install is not a script', (t) => {
   const repo = fixture(t);
-  manifest(repo, { test: 'x', 'db:push': 'x' });
+  manifest(repo, { test: 'x', 'db:push': 'x' }, { devDependencies: { eslint: '1', '@acme/tool': '1' } });
   assert.deepEqual(dead(repo, [
     'Run `npm run test`, `npm run db:push` and `pnpm run lint`, then `yarn run build:all` or `bun run dev`.',
     'Not scripts: `npm install`, `pnpm add x`, `npm run db:<name>`, `npm run build:*`, `npm run ${NAME}`, `npm run -s`, `pnpm run db:`.',
@@ -83,7 +83,8 @@ test('a script that no package.json defines is dead, and a placeholder or instal
     '```sh',
     'npm run in-a-block',
     '```',
-  ].join('\n')), ['AGENTS.md:1 pnpm run lint', 'AGENTS.md:1 yarn run build:all', 'AGENTS.md:1 bun run dev', 'AGENTS.md:5 npm run in-a-block']);
+    'A dependency\'s program is not a script, but yarn, pnpm and bun run it: `yarn run eslint`, `pnpm run tool`. npm does not: `npm run eslint`.',
+  ].join('\n')), ['AGENTS.md:1 pnpm run lint', 'AGENTS.md:1 yarn run build:all', 'AGENTS.md:1 bun run dev', 'AGENTS.md:5 npm run in-a-block', 'AGENTS.md:7 npm run eslint']);
 });
 
 test('workspace packages have their own scripts, and a filter finds the package by name or folder', (t) => {
@@ -211,18 +212,24 @@ test('the steps and the proof use this repository\'s own files, scripts and tool
   manifest(repo, { test: 'x', check: 'tsc && lint' }, { packageManager: 'pnpm@9.0.0' });
   write(repo, 'pnpm-lock.yaml', 'lockfileVersion: 9\n');
   git(repo, 'rm', '-q', '--cached', 'package-lock.json');
+  write(repo, 'apps/web/skills/x/AGENTS.md', 'A copied skill.\n');
+  writeWorkflow(repo, 'lint.yml', pullRequestJobs({ lint: 'pnpm run lint' }));
   commitAll(repo, 'Setup');
   const outcome = detect(repo);
   assert.match(outcome.why[0], /^1 reference in the instruction files is dead: 1 path and 0 scripts/);
   assert.equal(outcome.why[1], '`AGENTS.md` line 1: `docs/old.md` matches no tracked file or folder.');
   const steps = checkInstructions.steps(outcome.fill);
   assert.equal(steps.length, 7);
+  assert.deepEqual(outcome.fill.job, { file: '.github/workflows/lint.yml', id: 'lint', runs: ['lint'] });
+  assert.match(checkInstructions.steps({ ...outcome.fill, checkScript: undefined })[6], /to the `lint` job in `\.github\/workflows\/lint\.yml`, which runs lint\. That job must check out the whole repository/);
   assert.match(steps[0], /- `AGENTS.md` line 1: `docs\/old.md`$/);
-  assert.match(steps[2], /`CLAUDE.md` that holds only `@AGENTS.md`.*`apps\/web`/);
+  assert.match(steps[2], /`CLAUDE.md` that holds only `@AGENTS.md`.*: `apps\/web`\.$/);
   assert.match(steps[5], /Move what only `CLAUDE.md` says into `AGENTS.md`/);
   assert.match(steps[6], /raw\.githubusercontent\.com\/.*\/examples\/check-instructions\.mjs to `scripts\/check-instructions\.mjs`/);
-  assert.match(steps[6], /append `&& pnpm run check:instructions` to `check`, which is now `tsc && lint`/);
-  assert.equal(checkInstructions.proof(outcome.fill), 'Rename a file that an instruction file mentions: `git mv docs/guide.md docs/guide.md.moved`. Run `pnpm run check`. Expected: it fails and names `AGENTS.md:1` and `docs/guide.md`. Then run `git mv docs/guide.md.moved docs/guide.md` and `pnpm run check` again. Expected: it passes.');
+  assert.match(steps[6], /append `&& pnpm run check:instructions` to `check`, which is now `tsc && lint`\. Make sure a pull request job runs `pnpm run check`\. That job must check out the whole repository/);
+  assert.match(steps[1], /^Delete what the code already shows/);
+  assert.match(steps[3], /If the rule is off or only a warning here and existing code would fail it, keep the text\.$/);
+  assert.equal(checkInstructions.proof(outcome.fill), 'Rename a file that an instruction file mentions: `git mv docs/guide.md docs/guide.md.moved`. Run `node scripts/check-instructions.mjs`. Expected: it fails and names `AGENTS.md:1` and `docs/guide.md`. Then run `git mv docs/guide.md.moved docs/guide.md` and `node scripts/check-instructions.mjs` again. Expected: it passes.');
   assert.match(checkInstructions.undo(), /Revert the pull request/);
 });
 
@@ -231,8 +238,8 @@ test('without a check script or a package.json the steps and the proof still nam
   write(repo, 'AGENTS.md', '`src/gone.ts`\n');
   commitAll(repo, 'Dead');
   const { fill } = detect(repo);
-  assert.match(checkInstructions.steps(fill).at(-1), /Add `"check:instructions": "node scripts\/check-instructions.mjs"` to `scripts` in package.json\. This repository has no `check` script/);
-  assert.match(checkInstructions.proof(fill), /^Add a line with a backticked path that does not exist, such as .*run `npm run check:instructions`/);
+  assert.match(checkInstructions.steps(fill).at(-1), /Add `"check:instructions": "node scripts\/check-instructions.mjs"` to `scripts` in package.json\. This repository has no `check` script, so also add a step that runs `npm run check:instructions` to a pull request job\./);
+  assert.match(checkInstructions.proof(fill), /^Add a line with a backticked path that does not exist, such as .*run `node scripts\/check-instructions\.mjs`/);
   git(repo, 'rm', '-q', 'package.json', 'package-lock.json');
   commitAll(repo, 'No package.json');
   const bare = detect(repo).fill;
@@ -244,6 +251,7 @@ test('the shipped script does what the proof says: red with file and line, then 
   const repo = fixture(t);
   write(repo, 'docs/guide.md', '');
   write(repo, 'AGENTS.md', 'Intro.\nRead `docs/guide.md`.\n');
+  write(repo, 'fixtures/package.json', '{ not json');
   commitAll(repo, 'Instructions');
   const check = () => run(repo, process.execPath, [script]);
   assert.equal(check().status, 0, check().stdout);
@@ -258,4 +266,13 @@ test('the shipped script does what the proof says: red with file and line, then 
   git(repo, 'checkout', '-q', 'AGENTS.md');
   symlinkSync('AGENTS.md', join(repo, 'CLAUDE.md'));
   assert.equal(check().status, 0, 'a link to AGENTS.md is not read as a second file');
+});
+
+test('the step goes into the workflow that has the lint job, not into the one that calls it', (t) => {
+  const repo = project(t);
+  write(repo, 'AGENTS.md', '`src/gone.ts`');
+  writeWorkflow(repo, 'all.yml', { on: 'pull_request', jobs: { lint: { uses: './.github/workflows/lint.yml' } } });
+  writeWorkflow(repo, 'lint.yml', { on: { workflow_call: null }, jobs: { lint: { steps: [{ run: 'npm run lint' }] } } });
+  commitAll(repo, 'Called lint');
+  assert.deepEqual(detect(repo).fill.job, { file: '.github/workflows/lint.yml', id: 'lint', runs: ['lint'] });
 });
