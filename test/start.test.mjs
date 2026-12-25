@@ -148,3 +148,14 @@ test('the command prints the guide, says that it is working, and changes nothing
   assert.match(first.stdout, /^# Choose one area and improve it with Teralyst/);
   assert.equal(git(repo, 'status', '--porcelain'), '');
 });
+
+test('a repository without recent changes says so, and a door inside another door is named once', (t) => {
+  const repo = fixture(t);
+  write(repo, 'packages/db/package.json', '{"name":"db"}');
+  write(repo, 'packages/db/migrations/0001.sql', 'select 1;\n');
+  write(repo, 'teralyst.json', JSON.stringify({ areas: [{ path: 'src', lane: 'person' }], oneWayDoors: ['packages/db'] }));
+  commitAll(repo, 'Doors');
+  assert.match(section(guide(repo), 'Ask once'), /I recommend `packages\/db`, found by/);
+  const later = formatStart(readStart(repo, { now: Date.now() + 200 * 864e5 }));
+  assert.match(section(later, 'Choose one area'), /No folder changed in the last 90 days/);
+});
