@@ -25,6 +25,34 @@ export function readRequired(rest, { owner, name }, branch) {
   }
 }
 
+// { branch, required, reviews }: whether a rule on the branch requires code owner review, and whether any rule requires reviews at all.
+// { unavailable } when this plan has no rules for a private repository. Throws when GitHub refuses a call.
+// `unreadable` means the branch is protected, rules do not require it, and classic protection, which only an admin
+// (or a token with the Administration permission, never the workflow token) can read, might.
+export function readOwnerReview(rest, { owner, name }, branch) {
+  const path = `repos/${owner}/${name}`;
+  const ref = encodeURIComponent(branch);
+  let all;
+  try {
+    all = rest(`${path}/rules/branches/${ref}`);
+  } catch (error) {
+    if (/upgrade to github/i.test(error.message)) return { unavailable: true, branch };
+    throw error;
+  }
+  const rules = all.filter(({ type }) => type === 'pull_request').map(({ parameters }) => parameters);
+  let classic;
+  let blind = false;
+  try {
+    classic = rest(`${path}/branches/${ref}/protection`).required_pull_request_reviews;
+  } catch (error) {
+    // 404 means both "not protected" and "you may not look", and rules mark a branch as protected too.
+    if (!/HTTP (?:403|404)/.test(error.message)) throw error;
+    blind = Boolean(rest(`${path}/branches/${ref}`).protected);
+  }
+  const required = [...rules, classic ?? {}].some((rule) => rule.require_code_owner_review || rule.require_code_owner_reviews);
+  return { branch, required, reviews: rules.length > 0 || Boolean(classic), unreadable: blind && !required };
+}
+
 const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(first: 50, after: $after, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) {
@@ -32,8 +60,8 @@ const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String
       nodes {
         number title body mergedAt updatedAt
         author { login __typename }
-        mergedBy { login }
-        reviews(first: 20) { nodes { author { login } } }
+        mergedBy { login __typename }
+        reviews(first: 20) { nodes { author { login __typename } } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         files(first: 100) { totalCount nodes { path additions deletions } }
       }
@@ -67,9 +95,38 @@ export function readPullRequests(graphql, now = Date.now()) {
     author: pr.author?.login,
     mergedBy: pr.mergedBy?.login,
     reviewers: [...new Set(pr.reviews.nodes.map(({ author }) => author?.login).filter(Boolean))],
+    people: [...new Set([pr.mergedBy, ...pr.reviews.nodes.map(({ author }) => author)].filter((who) => who && !isBot(who)).map(({ login }) => login))],
     checks: pr.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
     files: pr.files.nodes,
     filesTotal: pr.files.totalCount,
     truncated: pr.files.totalCount > pr.files.nodes.length,
   }));
+}
+
+export const rerunLimits = { days: 14, workflows: 5, pages: 3, runs: 50, checked: 30, confirmed: 5 };
+
+// Pull request runs of the first 5 workflows in `paths` from the last 14 days: how many, and which passed on a later attempt after an
+// earlier attempt failed. GitHub requests: at most 3 pages for each workflow, then at most 2 for each of the newest 30 runs that passed on a later attempt.
+export function readReruns(rest, { owner, name }, paths, now = Date.now()) {
+  const since = `${new Date(now - rerunLimits.days * 864e5).toISOString().slice(0, 19)}Z`;
+  const base = `repos/${owner}/${name}/actions`;
+  let total = 0;
+  const runs = [];
+  for (const path of [...paths].slice(0, rerunLimits.workflows)) {
+    for (let page = 1; page <= rerunLimits.pages; page += 1) {
+      const found = rest(`${base}/workflows/${encodeURIComponent(path.replace(/^.*\//, ''))}/runs?event=pull_request&created=%3E%3D${since}&per_page=100&exclude_pull_requests=true&page=${page}`);
+      if (page === 1) total += found.total_count;
+      runs.push(...found.workflow_runs.map((run) => ({ ...run, path })));
+      if (found.workflow_runs.length < 100) break;
+    }
+  }
+  const reruns = [];
+  if (total >= rerunLimits.runs) {
+    const passed = runs.filter(({ run_attempt: attempt, conclusion }) => attempt > 1 && conclusion === 'success').slice(0, rerunLimits.checked);
+    for (const { id, run_attempt: attempt, html_url: url, path } of passed) {
+      if ([...new Set([attempt - 1, 1])].some((earlier) => rest(`${base}/runs/${id}/attempts/${earlier}`).conclusion === 'failure')) reruns.push({ id, attempt, url, path });
+      if (reruns.length === rerunLimits.confirmed) break;
+    }
+  }
+  return { runs: total, reruns };
 }
