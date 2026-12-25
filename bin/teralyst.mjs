@@ -7,6 +7,7 @@ import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
+import { formatOpened, openSuggestion, weeklyWorkflow } from '../src/issues.mjs';
 import { formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
 
 const usage = `Usage: teralyst <command> [checkout] [options]
@@ -16,6 +17,7 @@ Tell your coding agent: "Run teralyst start and walk me through it."
 Commands:
   start    Print a guide for your coding agent, based on what this repository is missing
   suggest  Print the first improvement that fits this repository, with steps for your coding agent
+           (--open turns it into a GitHub issue, --workflow adds a weekly job that does so)
   status   Say what protects this repository, what does not, and what to do next
   handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
   audit    List the checks, hooks, and instructions in a revision (--json for data)
@@ -27,6 +29,7 @@ Commands:
 Options:
   --ref <commit>       Revision to read (default: HEAD; uncommitted changes are ignored)
   --workflow <path>    Workflow to patch when the audit needs your decision
+                       With suggest: --workflow alone prints a patch that adds a weekly job
   --create             Write a new pull request test workflow when none exists
   --no-other-tests     With --create: you checked that no other service tests pull requests
   --run <script>       With --create: package script to run instead of "test" (repeatable)
@@ -35,6 +38,8 @@ Options:
   --edit <command>     Check to run on each edited file; the path is added at the end
   --keep-existing      Keep a finish hook the repository already has
   --all                With suggest: list every playbook as applies, does not apply or unknown
+  --open               With suggest: open the best suggestion as a GitHub issue, if the team has not answered it
+  --pin <sha>          With suggest --workflow: the Teralyst commit to install (default: the newest)
   --json               Print the audit, status or suggestion as JSON
   --help               Show this help
 
@@ -42,23 +47,25 @@ Exit codes: 0 done, 1 error, 2 a maintainer decision is needed
 `;
 
 function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      ref: { type: 'string' },
-      workflow: { type: 'string' },
-      create: { type: 'boolean' },
-      'no-other-tests': { type: 'boolean' },
-      before: { type: 'string', multiple: true },
-      run: { type: 'string', multiple: true },
-      finish: { type: 'string', multiple: true },
-      edit: { type: 'string' },
-      'keep-existing': { type: 'boolean' },
-      all: { type: 'boolean' },
-      json: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
-    },
-  });
+  const options = {
+    ref: { type: 'string' },
+    workflow: { type: 'string' },
+    create: { type: 'boolean' },
+    'no-other-tests': { type: 'boolean' },
+    before: { type: 'string', multiple: true },
+    run: { type: 'string', multiple: true },
+    finish: { type: 'string', multiple: true },
+    edit: { type: 'string' },
+    'keep-existing': { type: 'boolean' },
+    all: { type: 'boolean' },
+    open: { type: 'boolean' },
+    pin: { type: 'string' },
+    json: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  };
+  // "suggest --workflow" is a switch, and "patch --workflow <path>" takes a path.
+  const suggesting = parseArgs({ allowPositionals: true, strict: false, options }).positionals[0] === 'suggest';
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: suggesting ? { ...options, workflow: { type: 'boolean' } } : options });
   if (values.help) return process.stdout.write(usage);
   const [command, ...rest] = positionals;
   const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
@@ -66,7 +73,11 @@ function main() {
   if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
   if (values.json && !['audit', 'status', 'suggest'].includes(command)) throw new Error('--json only applies to audit, status and suggest');
   if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
-  if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
+  if (values.workflow !== undefined && !['patch', 'suggest'].includes(command)) throw new Error('--workflow only applies to patch and suggest');
+  if ((values.open || values.pin !== undefined) && command !== 'suggest') throw new Error('--open and --pin only apply to suggest');
+  if (values.pin !== undefined && !values.workflow) throw new Error('--pin only applies to suggest --workflow');
+  if ((values.open || values.workflow) && (values.all || values.json)) throw new Error('--open and --workflow cannot be combined with --all or --json');
+  if (values.open && values.workflow) throw new Error('Use either --open or --workflow, not both');
   if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
   if ((values['no-other-tests'] || values.before || values.run) && !values.create) throw new Error('--no-other-tests, --before, and --run only apply to patch --create');
   if (values.create && values.workflow !== undefined) throw new Error('Use either --create or --workflow, not both');
@@ -85,6 +96,18 @@ function main() {
     return;
   }
   if (command === 'start') return process.stdout.write(formatGuide(readGuide(directory, values.ref)));
+  if (command === 'suggest' && values.workflow) {
+    const { patch, version } = weeklyWorkflow(directory, { ref: values.ref, pin: values.pin });
+    process.stdout.write(patch);
+    if (patch) process.stderr.write(`Installs Teralyst at commit ${version}. Read it before you merge, and rerun this to move to a newer one.\nThe job needs "issues: write" to open issues. Run it once from the Actions tab to try it.\n`);
+    else process.stderr.write('.github/workflows/teralyst.yml already exists. No patch needed.\n');
+    return;
+  }
+  if (command === 'suggest' && values.open) {
+    const done = openSuggestion(directory, { ref: values.ref });
+    process.stdout.write(formatOpened(done, done.result.suggestion ? undefined : formatSuggestion(done.result)));
+    return;
+  }
   if (command === 'suggest') {
     const result = suggest(directory, { ref: values.ref, all: values.all });
     process.stdout.write(values.json ? `${JSON.stringify(result, null, 2)}\n` : values.all ? formatAll(result) : formatSuggestion(result));
