@@ -123,6 +123,17 @@ function readJobs(value, scripts, workflows, trail = []) {
   });
 }
 
+// Whether a workflow runs on pull requests as they change, and into which branches. One that runs when a pull request closes is a release job, not a check.
+function pullRequestTrigger(events) {
+  const { types, branches, 'branches-ignore': ignored } = events.pull_request ?? {};
+  const list = (value) => [value ?? []].flat().map(String);
+  const matches = (globs, branch) => globs.reduce((found, glob) => (glob.startsWith('!') ? found && !globToRegExp(glob.slice(1)).test(branch) : found || globToRegExp(glob).test(branch)), false);
+  return {
+    onPullRequest: 'pull_request' in events && (!types || list(types).includes('synchronize')),
+    into: (branch) => (branches ? matches(list(branches), branch) : !matches(list(ignored), branch)),
+  };
+}
+
 function readWorkflows(source, scripts) {
   const paths = source.files.filter((path) => workflowFile.test(path));
   const texts = readAll(source, paths);
@@ -143,7 +154,7 @@ function readWorkflows(source, scripts) {
     const jobs = readJobs(value, scripts, values);
     // Bots such as labelers run on pull_request_target too. One that runs checks, or calls other workflows of this repository, may be the pull request checks.
     const targeted = 'pull_request_target' in events && (jobs.some(({ runs }) => runs.length) || Object.values(value.jobs ?? {}).some((job) => /^\.\/\.github\/workflows\//.test(job?.uses ?? '')));
-    return { path, value, onPullRequest: 'pull_request' in events, targeted, filtered: Boolean(only || ignored), jobs };
+    return { path, value, ...pullRequestTrigger(events), targeted, filtered: Boolean(only || ignored), jobs };
   });
 }
 

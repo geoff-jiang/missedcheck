@@ -53,11 +53,11 @@ export default {
   detect(facts) {
     const { workflows } = facts;
     if (firstMissing(workflows)) return { unknown: firstMissing(workflows) };
-    const all = workflows.flatMap(({ path, filtered, onPullRequest, jobs }) => jobs.map((job) => ({ ...job, file: path, filtered, onPullRequest })));
+    const all = workflows.flatMap(({ path, filtered, onPullRequest, into, jobs }) => jobs.map((job) => ({ ...job, file: path, filtered, onPullRequest, into })));
     const onPullRequests = all.filter(({ onPullRequest }) => onPullRequest);
-    const checking = onPullRequests.filter(({ runs }) => runs.length);
+    const candidates = onPullRequests.filter(({ runs }) => runs.length);
     const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...onPullRequests.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
-    if (!checking.length) {
+    if (!candidates.length) {
       const targeted = workflows.find((workflow) => workflow.targeted);
       if (targeted) return { unknown: `${code(targeted.path)} runs on pull_request_target, which this tool does not read, so it is not known whether a pull request job runs checks` };
       return blind.length ? { unknown: `part of the workflows cannot be read (${blind[0]}), so it is not known whether a pull request job runs checks` }
@@ -68,6 +68,9 @@ export default {
     if (required.missing) return { unknown: `the required checks could not be read: ${required.missing}` };
     if (required.unavailable) return { applies: false, because: 'GitHub does not offer required checks on this plan for a private repository' };
     const { branch, names } = required;
+    // A required check from a workflow that skips this branch would stay pending on every pull request.
+    const checking = candidates.filter(({ into }) => into(branch));
+    if (!checking.length) return { applies: false, because: `no job that runs tests, a type check or lint runs on pull requests into ${code(branch)}` };
     const covered = requiredJobs(all, names);
     const open = checking.filter((job) => !covered.has(job));
     if (!open.length) return { applies: false, because: `${code(branch)} already requires every pull request job that runs tests, types or lint` };

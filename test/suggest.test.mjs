@@ -218,3 +218,13 @@ test('the gate job of a workflow file that starts with a digit has a name GitHub
   commitAll(repo, 'Numbered workflow');
   assert.deepEqual(detect(repo).fill.gates.map(({ id }) => id), ['_01-ci-passed']);
 });
+
+test('a job that runs only when a pull request closes, or only into another branch, is not one to require', (t) => {
+  const release = pullRequestFixture(t, { release: 'npm test' }, { on: { pull_request: { types: ['closed'] } } });
+  assert.match(detect(release).because, /no pull request job runs tests/);
+  const other = pullRequestFixture(t, { test: 'npm test' }, { on: { pull_request: { branches: ['release/**'] } } });
+  assert.match(detect(other).because, /runs on pull requests into `main`/);
+  for (const on of [{ branches: ['main'] }, { branches: ['**', '!next'] }, { 'branches-ignore': ['next'] }, { types: ['opened', 'synchronize'] }]) {
+    assert.equal(detect(pullRequestFixture(t, { test: 'npm test' }, { on: { pull_request: on } })).applies, true, JSON.stringify(on));
+  }
+});
