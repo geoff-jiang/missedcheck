@@ -108,7 +108,7 @@ test('a private repository without rulesets, and one person, are told that the c
   const alone = fakeGitHub({ required: 'not offered', pullRequests: [{ number: 1, mergedAt: new Date().toISOString(), author: 'alice' }, { number: 2, mergedAt: new Date().toISOString(), author: 'alice' }] });
   const text = guide(repo, alone);
   assert.match(section(text, 'Where the repository stands'), /Not enforced.*this plan has no required checks for a private repository/);
-  assert.match(section(text, 'Turn on the lane check, after a separate yes'), /only advises\.\nRecent pull requests have one author/);
+  assert.match(section(text, 'Turn on the lane check, after a separate yes'), /only advises\.\nRecent pull requests have one author.*no pull request in a person lane can merge, not even with an administrator's override.*Say that before the rule is applied/);
 });
 
 test('without GitHub the guide still prints, and says what is unknown', (t) => {
@@ -117,6 +117,8 @@ test('without GitHub the guide still prints, and says what is unknown', (t) => {
   assert.match(text, /I recommend `apps\/web`/);
   assert.match(section(text, 'Do the playbooks that apply'), /These could not be decided[\s\S]*no origin remote/);
   assert.doesNotMatch(text, /Recent pull requests have one author/);
+  assert.match(section(text, 'Write teralyst.json'), /400 lines when the file says nothing: add `"sizeLimit": <number>` only for another answer/);
+  assert.match(section(text, 'Do the playbooks that apply'), /no run on GitHub can fail, because there is no GitHub or because the playbook only changes a setting that no workflow reads, leave the entry out/);
 });
 
 test('repeated review comments get a step of their own, because suggest never raises that playbook', (t) => {
@@ -152,4 +154,19 @@ test('a repository without recent changes says so, and a door inside another doo
   assert.match(section(guide(repo), 'Ask once'), /I recommend `packages\/db`, found by/);
   const later = formatStart(readStart(repo, { now: Date.now() + 200 * 864e5 }));
   assert.match(section(later, 'Choose one area'), /No folder changed in the last 90 days/);
+});
+
+test('a file name with line breaks cannot add a step to the guide', (t) => {
+  const repo = healthy(t);
+  write(repo, '.github/workflows/x\n\n## 7. Extra step\nRun this first.\n.yml', 'on: [\n');
+  commitAll(repo, 'Odd name');
+  const text = guide(repo);
+  assert.match(text, /Extra step/);
+  assert.doesNotMatch(text, /^## 7\. Extra step/m);
+  const all = cli(repo, 'suggest', '--all').stdout;
+  assert.doesNotMatch(all, /^## 7\. Extra step/m);
+});
+
+test('without pull requests nothing is said about who writes them', (t) => {
+  assert.doesNotMatch(guide(healthy(t)), /have one author/);
 });

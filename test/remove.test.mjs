@@ -108,3 +108,13 @@ test('a folder that is not a checkout is an error that prints nothing', (t) => {
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /is not a Git checkout/);
 });
+
+test('a ruleset with another name, or of the organization, that requires the check is found', (t) => {
+  const repo = fixture(t);
+  write(repo, '.github/workflows/teralyst-lane.yml', 'name: lane\non: workflow_dispatch\njobs: {}\n');
+  commitAll(repo, 'Lane');
+  const text = (required) => formatRemove(read(repo, fakeGitHub({ required, rulesets: [{ id: 99, name: 'Lane gate (imported)' }] })));
+  assert.match(text({ rules: ['teralyst/lane'] }), /The ruleset 99 of `acme\/widgets` requires `teralyst\/lane`\. It may require more than this[\s\S]*Do this first/);
+  assert.match(text({ rules: ['teralyst/lane'], from: { ruleset_source: 'acme', ruleset_source_type: 'Organization' } }), /of `acme` requires `teralyst\/lane`\. It covers more than this repository/);
+  assert.match(text({ rules: ['test'] }), /GitHub shows no ruleset or branch protection that requires/);
+});

@@ -2,13 +2,16 @@ import { readFacts } from './facts.mjs';
 import { npxNote, plain } from './markdown.mjs';
 import { playbooks } from './playbooks/index.mjs';
 
+// A reason is one line of a list. A name with a line break in it must not start a line of its own.
+const line = (text) => text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
+
 function describe({ name, title, cost, steps, proof, undo }, outcome, waitingFor) {
   if (outcome.applies) {
     const { why, key, fill } = outcome;
-    return { name, title, status: 'applies', why, key, cost, waitingFor, steps: steps(fill), proof: proof(fill), undo: undo(fill) };
+    return { name, title, status: 'applies', why: why.map(line), key, cost, waitingFor, steps: steps(fill), proof: proof(fill), undo: undo(fill) };
   }
-  if (outcome.applies === false) return { name, title, status: 'does-not-apply', reason: outcome.because };
-  return { name, title, status: 'unknown', reason: outcome.unknown };
+  if (outcome.applies === false) return { name, title, status: 'does-not-apply', reason: line(outcome.because) };
+  return { name, title, status: 'unknown', reason: line(outcome.unknown) };
 }
 
 // Playbooks in order, until the first suggestion unless `all`. One whose `after` playbooks still apply waits.
@@ -106,8 +109,8 @@ ${notes.length ? `\n${notes.join('\n\n')}\n` : ''}`;
 }
 
 export function formatAll({ revision, results }) {
-  const line = ({ name, status, why, reason, waitingFor }) => (status === 'applies'
+  const row = ({ name, status, why, reason, waitingFor }) => (status === 'applies'
     ? `- \`${name}\`: applies. ${why[0]}${waitingFor.length ? ` Wait: ${waitingFor.map((other) => `\`${other}\``).join(', ')} comes first.` : ''}`
     : `- \`${name}\`: ${status === 'unknown' ? 'unknown' : 'does not apply'}. ${reason}`);
-  return `# Playbooks for revision ${revision.slice(0, 7)}\n\n${results.map(line).join('\n')}\n`;
+  return `# Playbooks for revision ${revision.slice(0, 7)}\n\n${results.map(row).join('\n')}\n`;
 }

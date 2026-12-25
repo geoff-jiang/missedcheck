@@ -60,7 +60,7 @@ const date = (ms) => new Date(ms).toISOString().slice(0, 10);
 const unknown = (fact) => `Unknown: ${fact.missing}.`;
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const hours = (ms) => (ms < 48 * 36e5 ? `${Number((ms / 36e5).toFixed(1))} hours` : `${Number((ms / 864e5).toFixed(1))} days`);
-const shownBy = ({ proven, provenBy }) => (proven === 'ci' ? `Shown by a CI run: ${code(provenBy)}` : `Shown by the team: ${code(provenBy)}`);
+const shownBy = ({ proven, provenBy }) => (proven === 'ci' ? `Links to an Actions run: ${code(provenBy)}` : `Shown by the team: ${code(provenBy)}`);
 
 function formatMap({ rules, enforced, advisory }) {
   if (rules.missing) return [`Unknown: ${plain(rules.missing)}. Until it is fixed, the current rules cannot be shown.`];

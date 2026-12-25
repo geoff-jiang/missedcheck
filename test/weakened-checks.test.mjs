@@ -137,6 +137,7 @@ test('approval: the last label by a person with write access, after the last pus
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', { login: 'bot[bot]', type: 'Bot' })], options).why, /not a person/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', { login: 'x[bot]', type: 'User' })], options).why, /not a person/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', null)], options).why, /not a person/);
+  assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, wrote: ['me', 'REV'] }).why, /wrote or committed part/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, writes: () => false }).why, /does not have write access/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, writes: () => { throw new Error('x'); } }).why, /could not be read/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, pushed: undefined }).why, /before the last push/);
@@ -232,11 +233,12 @@ console.log(JSON.stringify(routes[path]));
   return { PATH: `${directory}:${process.env.PATH}`, GITHUB_REPOSITORY: 'acme/widgets' };
 }
 
-function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type: 'User' }, permission = 'write', pushed = '2025-01-02T00:00:00Z', head, drop = [], author = 'me' } = {}) {
+function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type: 'User' }, permission = 'write', pushed = '2025-01-02T00:00:00Z', head, drop = [], author = 'me', committer = author } = {}) {
   const { repo, base } = repoWithBranch(t, (repo) => write(repo, 'src/a.test.ts', 'it.skip("a", f);\n'));
   const sha = git(repo, 'rev-parse', 'HEAD');
   const routes = {
-    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author } },
+    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author }, commits: 1 },
+    'repos/acme/widgets/pulls/7/commits': [{ author: { login: author }, committer: { login: committer } }],
     'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed, head_sha: sha }, { created_at: '2025-01-09T00:00:00Z', head_sha: sha }] },
     'repos/acme/widgets/issues/7/timeline': [{ event: 'labeled', created_at: at, label: { name: 'checks-weakened-ok' }, actor }],
     'repos/acme/widgets/collaborators/rev/permission': { permission },
@@ -270,7 +272,7 @@ test('the label does not approve when it was added by the author, a bot, a reade
 
 test('with the label the script still cannot check what it cannot read', (t) => {
   assert.equal(labelled(t, { head: 'f'.repeat(40) })().status, 2);
-  for (const drop of ['pulls/7', 'actions/runs', 'issues/7/timeline']) assert.equal(labelled(t, { drop: [drop] })().status, 2, drop);
+  for (const drop of ['pulls/7', 'pulls/7/commits', 'actions/runs', 'issues/7/timeline']) assert.equal(labelled(t, { drop: [drop] })().status, 2, drop);
   const noWrites = labelled(t, { drop: ['collaborators/rev/permission'] })();
   assert.equal(noWrites.status, 1);
   assert.match(noWrites.stdout, /could not be read/);
@@ -322,4 +324,23 @@ test('outside a test file `.skip(` counts only on a test, and the other names fo
   assert.deepEqual(kinds('const page = Post.find().skip(20);'), ['`.skip(`']);
   for (const line of ['xit("a", f)', 'xdescribe.each([1])("a", f)', 'fdescribe("a", f)']) assert.deepEqual(kinds(line, 'cypress/posts.cy.ts'), ['`xit(`'], line);
   for (const line of ['exit(1)', 'this.xit(1)', 'process.exit(1)']) assert.deepEqual(kinds(line, 'src/a.ts'), [], line);
+});
+
+test('someone who committed part of the change cannot approve it with the label', (t) => {
+  const result = labelled(t, { committer: 'rev' })();
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /rev, who wrote or committed part of the change/);
+});
+
+test('skips of Go, Java, Kotlin, Rust, Python and C# tests count, and a query that skips rows does not make up for a skipped test', () => {
+  const kinds = (path, ...lines) => silencersAdded(patchOf(' a', ...lines), path).map(({ kind }) => kind);
+  for (const [path, line] of [['a_test.go', 't.Skip("x")'], ['a_test.go', 't.SkipNow()'], ['src/test/FooTest.java', '@Disabled("x")'], ['src/test/FooTest.java', '@Ignore'], ['src/lib.rs', '#[ignore]'], ['tests/test_a.py', '@pytest.mark.skipif(x)'], ['tests/test_a.py', '@pytest.mark.skip'], ['tests/test_a.py', '@unittest.skipIf(x)'], ['tests/FooTests.cs', '[Fact(Skip = "x")]']]) {
+    assert.deepEqual(kinds(path, `+  ${line}`), ['a skipped test'], line);
+    assert.deepEqual(kinds(undefined, `+  ${line}`), ['a skipped test'], line);
+  }
+  for (const line of ['@pytest.mark.skip(reason="x")', 'pytest.skip("x")', '@unittest.skip("x")']) assert.deepEqual(kinds('tests/test_a.py', `+${line}`), ['`.skip(`'], line);
+  assert.deepEqual(kinds('src/field.ts', '+  @Ignore()'), []);
+  assert.deepEqual(kinds(undefined, '-  cursor.skip(10)', '+  it.skip("a", f)'), ['`.skip(`']);
+  assert.deepEqual(kinds('src/a.test.ts', '-  cursor.skip(10)', '+  it.skip("a", f)'), ['`.skip(`']);
+  assert.deepEqual(kinds('src/a.test.ts', '-  it.skip("a", f)', '+  it.skip("a", g)'), []);
 });

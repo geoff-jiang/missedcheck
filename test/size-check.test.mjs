@@ -35,7 +35,7 @@ test('it counts the same lines as the lane check, in the same files', () => {
     { filename: 'test/fixtures/a.json', additions: 11, deletions: 0 },
     { filename: 'img.png' },
   ];
-  assert.equal(countLines(files), 350 + 7 + 11);
+  assert.equal(countLines(files), 350 + 100 + 7 + 11);
   assert.equal(countLines(files), changedLines(files));
   assert.equal(pickLane({ files, changedFiles: files.length, rules: { areas: [], sizeLimit: 1000, oneWayDoors: [] } }).lines, countLines(files));
 });
@@ -52,6 +52,7 @@ test('approval: the last label by a person with write access, after the last pus
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', { login: 'bot[bot]', type: 'Bot' })], options).why, /not a person/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', { login: 'x[bot]', type: 'User' })], options).why, /not a person/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z', null)], options).why, /not a person/);
+  assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, wrote: ['me', 'REV'] }).why, /wrote or committed part/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, writes: () => false }).why, /does not have write access/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, writes: () => { throw new Error('x'); } }).why, /could not be read/);
   assert.match(approvedBy([labeled('2025-01-03T00:00:00Z')], { ...options, pushed: undefined }).why, /before the last push/);
@@ -135,11 +136,12 @@ console.log(JSON.stringify(routes[key]));
   return { PATH: `${directory}:${process.env.PATH}`, GITHUB_REPOSITORY: 'acme/widgets' };
 }
 
-function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type: 'User' }, permission = 'write', pushed = '2025-01-02T00:00:00Z', head, drop = [], author = 'me', size = 500 } = {}) {
+function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type: 'User' }, permission = 'write', pushed = '2025-01-02T00:00:00Z', head, drop = [], author = 'me', committer = author, size = 500 } = {}) {
   const { repo, base } = repoWithBranch(t, (repo) => write(repo, 'big.txt', lines(size)));
   const sha = git(repo, 'rev-parse', 'HEAD');
   const routes = {
-    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author } },
+    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author }, commits: 1 },
+    'repos/acme/widgets/pulls/7/commits': [{ author: { login: author }, committer: { login: committer } }],
     'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed, head_sha: sha }, { created_at: '2025-01-09T00:00:00Z', head_sha: sha }] },
     'repos/acme/widgets/issues/7/timeline': [{ event: 'labeled', created_at: at, label: { name: 'size-ok' }, actor }],
     'repos/acme/widgets/collaborators/rev/permission': { permission },
@@ -172,7 +174,7 @@ test('the label does not approve when it was added by the author, a bot, a reade
 
 test('with the label the script still cannot check what it cannot read, and a small change needs no label', (t) => {
   assert.equal(labelled(t, { head: 'f'.repeat(40) })().status, 2);
-  for (const drop of ['pulls/7', 'actions/runs', 'issues/7/timeline']) assert.equal(labelled(t, { drop: [drop] })().status, 2, drop);
+  for (const drop of ['pulls/7', 'pulls/7/commits', 'actions/runs', 'issues/7/timeline']) assert.equal(labelled(t, { drop: [drop] })().status, 2, drop);
   assert.equal(labelled(t)('--pr', 'x').status, 2);
   const small = labelled(t, { size: 50, drop: ['pulls/7'] })();
   assert.equal(small.status, 0, small.stdout);

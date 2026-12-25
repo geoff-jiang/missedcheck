@@ -53,7 +53,8 @@ permissions:
   statuses: write
   actions: read
 
-# One run at a time for a commit, so an older answer can never be posted after a newer one.
+# One run at a time for a commit, so an older answer is not posted after a newer one. A run for every pull request (push, workflow_dispatch)
+# can still overlap one of these for the few seconds it spends on that pull request.
 concurrency:
   group: teralyst-lane-\${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false

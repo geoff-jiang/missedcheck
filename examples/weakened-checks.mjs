@@ -1,7 +1,7 @@
 // Does a change delete, skip or loosen a check? One file with no dependencies, so a team can copy it alone. Needs Node and Git.
 //   node weakened-checks.mjs <base> [<head>] [--label <name> --pr <number>]
 // Lists what the change from where <head> (default HEAD) branched from <base> deletes, skips or loosens, with file, line and what to do instead.
-// With --label, a person who is not the author, has write access, and added the label after the last push approves it.
+// With --label, a person who wrote none of it, has write access, and added the label after the last push approves it.
 // That needs the gh CLI, GITHUB_REPOSITORY and GH_TOKEN. Run it from a checkout of the base branch, so the change cannot edit its own judge.
 // Exit: 0 nothing weakened or approved, 1 something weakened, 2 could not check.
 //
@@ -25,6 +25,7 @@ const silencers = [
   ["`.only(`", /\.only(?:\.\w+)*\s*\(/g, "Remove it. The runner skips every other test while one is marked."],
   ["`.fixme(`", /\.fixme(?:\.\w+)*\s*\(/g, "Fix the test or the code. For a bug you know about, use test.fail in Playwright, so the test still runs."],
   ["`xit(`", /(?<![\w.$])(?:x(?:it|test|describe|context|specify)|fdescribe)(?:\.\w+)*\s*\(/g, "Fix the test or the code. `xit`, `xtest` and `xdescribe` skip a test, and `fdescribe` skips all the others."],
+  ["a skipped test", /\bt\.Skip(?:f|Now)?\s*\(|@(?:Disabled|Ignore)\b|#\[ignore\b|@pytest\.mark\.(?:skipif|xfail|skip(?!\s*\())\b|@unittest\.skip(?:If|Unless)\b|\bself\.skipTest\s*\(|\[(?:Fact|Theory)\s*\(\s*Skip\b/g, "Fix the test or the code. If the test cannot run now, say why in the pull request."],
   ["`eslint-disable`", /eslint-disable/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
   ["`oxlint-disable`", /oxlint-disable/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
   ["`biome-ignore`", /biome-ignore/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
@@ -34,8 +35,8 @@ const silencers = [
 ];
 
 // `.skip(` is also how a database query or a stream leaves rows out. Outside a test file it counts only on something that is a test.
-const dotted = /^`\.(?:skip|only|fixme)\(`$/;
-const onTest = /(?<![\w.$])(?:it|test|describe|suite|context|specify|bench)(?:\.\w+)*\.(?:skip|only|fixme)(?:\.\w+)*\s*\(/;
+const dotted = /^`\.(?:skip|only|fixme)\(`$|^a skipped test$/;
+const onTest = /(?<![\w.$])(?:it|test|describe|suite|context|specify|bench)(?:\.\w+)*\.(?:skip|only|fixme)(?:\.\w+)*\s*\(|#\[ignore\b/;
 
 // Config of a test runner, linter, type checker, formatter or task runner, and files that list what to ignore. By file name.
 const configs = [
@@ -72,19 +73,24 @@ const patchLines = (patch) => String(patch ?? "").split("\n");
 // A line that only moved, or was reformatted, is not new.
 export function silencersAdded(patch, path) {
   const counts = (kind, text) => path === undefined || testFile.test(path) || !dotted.test(kind) || onTest.test(text);
-  const added = silencers.map(() => []);
-  const removed = silencers.map(() => 0);
+  // A skip of a test is only made up for by another skip of a test, and never by a `.skip(` of a query.
+  const found = { "+": [], "-": [] };
   let at = 0;
   for (const text of patchLines(patch)) {
     const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text);
     if (header) at = Number(header[1]);
-    else if (text.startsWith("+")) {
-      silencers.forEach(([kind, pattern], index) => { if (counts(kind, text)) added[index].push(...Array.from(text.matchAll(pattern), () => at)); });
-      at += 1;
-    } else if (text.startsWith("-")) silencers.forEach(([kind, pattern], index) => { if (counts(kind, text)) removed[index] += text.match(pattern)?.length ?? 0; });
-    else if (text.startsWith(" ")) at += 1;
+    else {
+      if (found[text[0]]) {
+        for (const [kind, pattern] of silencers) {
+          const group = `${kind} ${dotted.test(kind) && onTest.test(text)}`;
+          if (counts(kind, text)) found[text[0]].push(...Array.from(text.matchAll(pattern), () => ({ kind, group, line: at })));
+        }
+      }
+      if (text[0] === "+" || text[0] === " ") at += 1;
+    }
   }
-  return silencers.flatMap(([kind], index) => added[index].slice(removed[index]).map((line) => ({ kind, line })));
+  const left = (group) => { const index = found["-"].findIndex((entry) => entry.group === group); return index >= 0 && found["-"].splice(index, 1).length > 0; };
+  return found["+"].filter(({ group }) => !left(group)).map(({ kind, line }) => ({ kind, line }));
 }
 
 const emptied = (patch) => /^@@ -\d+(?:,\d+)? \+0,0 @@/m.test(String(patch ?? ""));
@@ -203,8 +209,8 @@ export function pushedAt(runs, sha) {
 }
 
 // Who approved a change that weakens checks, from the timeline of its pull request: the person who added the label last, if they are not the author,
-// are not a bot, added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
-export function approvedBy(timeline, { label, author, pushed, writes }) {
+// are not a bot, did not write or commit any of it (`wrote`, logins), added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
+export function approvedBy(timeline, { label, author, wrote = [], pushed, writes }) {
   let current;
   for (const event of [...timeline].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     // Another base branch makes it another change.
@@ -217,6 +223,7 @@ export function approvedBy(timeline, { label, author, pushed, writes }) {
   if (!current) return { why: `nobody has added the label "${label}"` };
   if (!who?.login || who.type !== "User" || /\[bot\]$/i.test(who.login)) return { why: `the label "${label}" was added by something that is not a person` };
   if (who.login.toLowerCase() === String(author).toLowerCase()) return { why: `the label "${label}" was added by the author, who cannot approve their own change` };
+  if (wrote.some((login) => login.toLowerCase() === who.login.toLowerCase())) return { why: `the label "${label}" was added by ${who.login}, who wrote or committed part of the change` };
   if (!pushed || !later(current.created_at, pushed)) return { why: `the label "${label}" was added before the last push, so it may not cover what is there now` };
   let allowed;
   try {
@@ -275,10 +282,13 @@ function approval(head, label, number) {
   };
   const pull = api(`repos/${repo}/pulls/${number}`);
   if (git("rev-parse", head).trim() !== pull.head.sha) throw new Error("the pull request has a newer commit than the one checked. Run it again");
+  const commits = pages(`repos/${repo}/pulls/${number}/commits`);
+  if (commits.length !== pull.commits) throw new Error(`GitHub listed ${commits.length} of the ${pull.commits} commits, so who wrote them is not known`);
   const runs = pages(`repos/${repo}/actions/runs?event=pull_request_target&branch=${encodeURIComponent(pull.head.ref)}`, "workflow_runs");
   return approvedBy(pages(`repos/${repo}/issues/${number}/timeline`), {
     label,
     author: pull.user.login,
+    wrote: commits.flatMap(({ author, committer }) => [author?.login, committer?.login]).filter(Boolean),
     pushed: pushedAt(runs, pull.head.sha),
     writes: (login) => ["admin", "maintain", "write"].includes(api(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`).permission),
   });

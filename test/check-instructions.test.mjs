@@ -192,7 +192,7 @@ test('a CI system this tool cannot read, or a broken workflow, makes it unknown'
   git(repo, 'rm', '-q', '.circleci/config.yml');
   write(repo, '.github/workflows/broken.yml', 'on: [push\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo).unknown, /broken\.yml: the YAML could not be parsed/);
+  assert.match(detect(repo).unknown, /broken\.yml`: the YAML could not be parsed/);
 });
 
 test('the key stays while the evidence does, and changes when a reference does', (t) => {
