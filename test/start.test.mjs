@@ -125,7 +125,7 @@ test('a playbook that is not built yet is left out, and one that lands shows up 
   assert.doesNotMatch(guide(repo), /protect-the-tests|not built yet|Repeated review comments/);
   const detect = banPattern.detect;
   t.after(() => { banPattern.detect = detect; });
-  banPattern.detect = () => ({ applies: true, why: ['Three review comments ask for the same thing.'], key: 'k', fill: {} });
+  banPattern.detect = () => ({ applies: true, why: ['Three review comments ask for the same thing.'], key: 'k', fill: { manager: 'npm', tool: 'eslint', others: [], config: 'eslint.config.mjs', configExists: true, dir: '.', lint: 'npm run lint', place: 'src/index.ts', source: 'src/index.ts', folder: 'scripts', instructions: 'AGENTS.md' } });
   const text = guide(repo);
   assert.match(section(text, 'Do the playbooks that apply'), /- `ban-pattern`: Three review comments ask for the same thing\./);
   assert.match(section(text, 'Do the playbooks that apply'), /leave the entry out and say so/);

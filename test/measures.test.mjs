@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
 import { approvalTime, areaStats, changesOf, eligibility, laneMap, laneMoves, mergedChanges, parsePatch, stillInPlace, suggestions } from '../src/measures.mjs';
+import banPattern from '../src/playbooks/ban-pattern.mjs';
 import protectTheTests from '../src/playbooks/protect-the-tests.mjs';
 import stopHiddenFlakes from '../src/playbooks/stop-hidden-flakes.mjs';
 import { at, base, commitAll, fakeGitHub, fixture, git, mergeBranch, pullRequestFixture, run, squash, write } from './helpers.mjs';
@@ -251,17 +252,21 @@ test('the median time to approval skips the author, bots and pull requests nobod
 
 test('adopted playbooks are checked again after 30 days, and shown as CI-proven or shown by the team', (t) => {
   const repo = pullRequestFixture(t, { test: 'npm test', lint: 'npm run lint' });
+  // A playbook whose check cannot decide, whatever the repository holds.
+  const detect = banPattern.detect;
+  banPattern.detect = () => ({ unknown: 'not built yet' });
+  t.after(() => { banPattern.detect = detect; });
   const entry = (playbook, provenBy) => ({ playbook, area: 'src', provenBy });
-  squash(repo, 'Adopt (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('boundaries', 'we watched it fail')] }) }, 40);
-  squash(repo, 'Adopt more (#2)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('boundaries', 'we watched it fail'), entry('quiet-check', ciRun), entry('made-up', 'x')] }) }, 10);
+  squash(repo, 'Adopt (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('ban-pattern', 'we watched it fail')] }) }, 40);
+  squash(repo, 'Adopt more (#2)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('ban-pattern', 'we watched it fail'), entry('quiet-check', ciRun), entry('made-up', 'x')] }) }, 10);
   const status = (github) => Object.fromEntries(stillInPlace(...open(repo, github)).entries.map(({ playbook, status: result, proven }) => [playbook, `${result} ${proven}`]));
   // The check of require-checks finds nothing to do when both jobs are required, and finds the gap again when they are not.
   assert.deepEqual(status(fakeGitHub({ required: { classic: ['test', 'lint'] } })), {
-    'require-checks': 'in-place ci', 'boundaries': 'unknown team', 'quiet-check': 'not-due ci', 'made-up': 'not-due team',
+    'require-checks': 'in-place ci', 'ban-pattern': 'unknown team', 'quiet-check': 'not-due ci', 'made-up': 'not-due team',
   });
   assert.equal(status(fakeGitHub()) ['require-checks'], 'applies-again ci');
   const [facts, options] = open(repo, fakeGitHub());
-  assert.equal(stillInPlace(facts, options).entries.find(({ playbook }) => playbook === 'boundaries').reason, 'not built yet');
+  assert.equal(stillInPlace(facts, options).entries.find(({ playbook }) => playbook === 'ban-pattern').reason, 'not built yet');
   assert.equal(Math.round((base - stillInPlace(facts, options).entries[0].addedAt) / 864e5), 40);
 });
 
