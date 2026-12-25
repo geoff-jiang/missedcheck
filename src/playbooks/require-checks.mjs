@@ -75,20 +75,25 @@ export default {
     }
 
     const taken = new Set(all.map(({ id }) => id));
-    const gates = [...new Set(open.map(({ file }) => file))].map((file) => [file, open.filter((job) => job.file === file)])
-      .filter(([, jobs]) => jobs.some(isDynamic) || jobs[0].filtered)
-      .map(([file, jobs]) => gateFor(file, jobs, taken));
-    const contexts = [...gates.map(({ id }) => id), ...new Set(open.filter(({ file }) => !gates.some((gate) => gate.file === file)).map(({ name }) => name))];
+    const unstable = [...new Set(open.map(({ file }) => file))].map((file) => [file, open.filter((job) => job.file === file)])
+      .filter(([, jobs]) => jobs.some(isDynamic) || jobs[0].filtered);
+    // A job that already waits for these jobs and runs when they fail does the work of a gate.
+    const existing = unstable.map(([file, jobs]) => all.find((job) => job.file === file && reportsFailures.test(job.condition)
+      && jobs.every((other) => requiredJobs(all.filter((same) => same.file === file), [job.name]).has(other))));
+    const gates = unstable.filter((_, index) => !existing[index]).map(([file, jobs]) => gateFor(file, jobs, taken));
+    const reused = existing.filter(Boolean).map(({ file, name }) => ({ file, name }));
+    const handled = new Set([...gates, ...reused].map(({ file }) => file));
+    const contexts = [...new Set([...reused.map(({ name }) => name), ...gates.map(({ id }) => id), ...open.filter(({ file }) => !handled.has(file)).map(({ name }) => name)])];
     const runScript = `${facts.manager.missing ? 'npm' : facts.manager} run`;
     const merged = facts.pullRequests();
     const failed = merged.missing ? 0 : merged.filter(({ checks }) => ['FAILURE', 'ERROR'].includes(checks)).length;
     const why = [
       `${open.length} pull request ${open.length === 1 ? 'job runs' : 'jobs run'} tests, types or lint and ${open.length === 1 ? 'is' : 'are'} not required: ${list(open.map(({ name }) => name))}.`,
-      names.length ? `${code(branch)} requires only ${list(names)}, so a pull request can merge while the tests fail.` : `${code(branch)} requires no checks, so a pull request can merge while they fail.`,
+      names.length ? `${code(branch)} requires only ${list(names)}, so a pull request can merge while the jobs above fail.` : `${code(branch)} requires no checks, so a pull request can merge while they fail.`,
       ...(failed ? [`${failed} of the last ${merged.length} merged pull requests had a failing check when they merged.`] : []),
     ];
     const fill = {
-      branch, required: names, runScript, contexts, gates,
+      branch, required: names, runScript, contexts, gates, reused,
       jobs: open.map(({ file, id, name, runs }) => ({ file, id, name, runs })),
       filtered: [...new Set(open.filter(({ filtered }) => filtered).map(({ file }) => file))],
       ruleset: ruleset(branch, contexts),
@@ -96,7 +101,7 @@ export default {
     return { applies: true, why, key: names.length ? 'requires-other-checks' : 'requires-nothing', fill };
   },
 
-  steps({ branch, jobs, gates, contexts, filtered, ruleset: json, runScript }) {
+  steps({ branch, jobs, gates, reused, contexts, filtered, ruleset: json, runScript }) {
     const gateYaml = ({ id, needs }) => `  ${id}:
     if: always()
     needs: ${JSON.stringify(needs)}
@@ -107,7 +112,9 @@ export default {
     return [
       `List the pull request jobs that run tests, types or lint, with the exact check names GitHub shows. This tool found:\n${jobs.map(({ file, name, runs }) => `   - ${code(name)} in ${code(file)} (${runs.join(', ')})`).join('\n')}\n   Compare them with the Checks tab of a recent pull request. If a name is built from a matrix or an expression, do not require it by hand.`,
       `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${posix.basename(jobs[0].file)} --branch ${branch} --limit 50 --json conclusion,databaseId`)}. Leave out any job that fails on its own, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
-      gates.length
+      reused.length && !gates.length
+        ? `${reused.map(({ file, name }) => `${code(name)} in ${code(file)}`).join(' and ')} already ${reused.length === 1 ? 'waits' : 'wait'} for these jobs and ${reused.length === 1 ? 'runs' : 'run'} when they fail, so require ${reused.length === 1 ? 'it' : 'them'} and do not add a gate job. A skipped check counts as passed, which is why a gate has to run even when a job fails.`
+        : gates.length
         ? `Add a gate job to ${list(gates.map(({ file }) => file))}, because job names change with a matrix, or jobs skip by path or condition, and a skipped check counts as passed. The gate fails when any job it needs failed or was cancelled:\n${indent(block(gates.map(gateYaml).join('\n\n'), 'yaml'))}${filtered.length ? `\n   ${list(filtered)} only runs for some paths. A required check from a workflow that does not run stays pending and blocks every other pull request, so move the path filter into the jobs and let the workflow run on every pull request.` : ''}`
         : 'No job uses a matrix, a skip condition or a path filter, so the check names stay the same and no gate job is needed.',
       `Write the ruleset as JSON and show it to the person. Do not apply it. It requires ${list(contexts)} on ${code(branch)}:\n${indent(block(JSON.stringify(json, null, 2), 'json'))}`,

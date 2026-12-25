@@ -60,6 +60,7 @@ It also finds instructions Claude never sees. A `CLAUDE.md` at the root
 | Command | What it does | Seen working |
 | --- | --- | --- |
 | `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
+| `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data | [Tests](test/suggest.test.mjs) |
 | `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
@@ -150,6 +151,24 @@ checks on pull requests. Files Git ignores are not watched.
 The patch adds one script and entries in `.claude/settings.json`. Your other
 hooks stay, except exact duplicates, which it names. It affects everyone who uses
 Claude Code in the repo. macOS and Linux only.
+
+### Get one suggestion
+
+```sh
+teralyst suggest          # the first suggestion that applies
+teralyst suggest --all    # every playbook: applies, does not apply, or unknown, with the reason
+```
+
+Each suggestion is a playbook: why it applies here, with numbers read from your repo,
+steps for your own coding agent, a proof, and an undo. The first one is `require-checks`:
+a pull request cannot merge while its tests, type check or lint fail.
+
+Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
+checkout, or use AI. A fact that cannot be read is "unknown", and unknown never prompts a
+suggestion. Pull requests and required checks come from the [GitHub CLI](https://cli.github.com),
+and commit history needs a full clone, not a shallow one. Bot pull requests and vendored,
+generated, example, fixture and template files are left out. "Recent" means the last 60 merged
+pull requests or 90 days, whichever is fewer. Pull request titles and bodies are never printed.
 
 ### Find checks worth adding
 

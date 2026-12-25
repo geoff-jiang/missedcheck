@@ -49,14 +49,17 @@ export function readPullRequests(graphql, now = Date.now()) {
   const since = now - recent.days * 864e5;
   const found = [];
   let after;
-  for (let page = 0; page < 10 && found.length < recent.pullRequests; page += 1) {
+  for (let page = 0; page < 10; page += 1) {
     const { nodes, pageInfo } = graphql(pullRequestsQuery, after ? { after } : {}).pullRequests;
     found.push(...nodes.filter(({ author, mergedAt }) => !isBot(author) && Date.parse(mergedAt) >= since));
-    // Pages are newest-updated first, and a pull request is never merged after it was last updated.
-    if (!pageInfo.hasNextPage || Date.parse(nodes.at(-1).updatedAt) < since) break;
+    found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt));
+    // Pages come newest-updated first, and a pull request is never merged after its last update. A comment after the merge
+    // moves an old pull request up, so go on until no later page can hold one merged after the 60th.
+    const reach = found.length < recent.pullRequests ? since : Date.parse(found[recent.pullRequests - 1].mergedAt);
+    if (!pageInfo.hasNextPage || Date.parse(nodes.at(-1).updatedAt) < reach) break;
     after = pageInfo.endCursor;
   }
-  return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt)).slice(0, recent.pullRequests).map((pr) => ({
+  return found.slice(0, recent.pullRequests).map((pr) => ({
     number: pr.number,
     title: pr.title,
     body: pr.body,

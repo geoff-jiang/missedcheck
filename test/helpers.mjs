@@ -97,7 +97,7 @@ export function cliWith(repo, extraEnvironment, ...args) {
   return run(repo, process.execPath, [binary, ...args], undefined, extraEnvironment);
 }
 
-// Writes workflow files from plain objects, and commits everything.
+// Stages and commits everything, optionally at a given date.
 export function commitAll(repo, message, date) {
   git(repo, 'add', '-A');
   const environmentDate = date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {};
@@ -106,6 +106,7 @@ export function commitAll(repo, message, date) {
   return git(repo, 'rev-parse', 'HEAD');
 }
 
+// Writes a workflow file from a plain object.
 export function writeWorkflow(repo, file, workflow) {
   write(repo, `.github/workflows/${file}`, stringify({ name: file, ...workflow }));
 }
@@ -134,7 +135,7 @@ const notOffered = 'Upgrade to GitHub Pro or make this repository public to enab
 export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [] } = {}) {
   const requests = [];
   const node = (pr) => ({
-    title: 'A change', body: '', ...pr, updatedAt: pr.mergedAt,
+    title: 'A change', body: '', updatedAt: pr.mergedAt, ...pr,
     author: { login: pr.author ?? 'someone', __typename: pr.bot ? 'Bot' : 'User' }, mergedBy: { login: pr.mergedBy ?? 'maintainer' },
     reviews: { nodes: (pr.reviewers ?? []).map((login) => ({ author: { login } })) },
     commits: { nodes: [{ commit: { statusCheckRollup: pr.checks ? { state: pr.checks } : null } }] },

@@ -144,6 +144,15 @@ test('recent pull requests are the newest 60 without bots, with every file marke
   assert.deepEqual(github.requests.filter((request) => request.startsWith('graphql')), ['graphql after=', 'graphql after=50']);
 });
 
+test('an old pull request that got a comment after it merged does not push a newer one out', (t) => {
+  const repo = fixture(t);
+  const recent = Array.from({ length: 60 }, (_, index) => ({ number: index + 1, mergedAt: daysAgo(1 + index / 3), author: 'dev' }));
+  const commented = Array.from({ length: 10 }, (_, index) => ({ number: 100 + index, mergedAt: daysAgo(80 + index), updatedAt: daysAgo(0.01), author: 'dev' }));
+  const github = fakeGitHub({ pullRequests: [...recent, ...commented] });
+  assert.deepEqual(readFacts(repo, { github }).pullRequests().map(({ number }) => number), recent.map(({ number }) => number));
+  assert.equal(github.requests.filter((request) => request.startsWith('graphql')).length, 2);
+});
+
 test('a repository with few recent pull requests stops at 90 days and does not page on', (t) => {
   const repo = fixture(t);
   const github = fakeGitHub({ pullRequests: [{ number: 1, mergedAt: daysAgo(5), author: 'dev' }, { number: 2, mergedAt: daysAgo(95), author: 'dev' }] });

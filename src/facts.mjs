@@ -48,8 +48,9 @@ function readAll({ root, revision }, paths) {
     const end = out.indexOf('\n', at);
     const [, type, size] = out.toString('utf8', at, end).split(' ');
     at = end + 1;
-    if (type !== 'blob') continue;
-    found.set(path, out.toString('utf8', at, at + Number(size)));
+    // "<name> missing" has no content after it.
+    if (size === undefined) continue;
+    if (type === 'blob') found.set(path, out.toString('utf8', at, at + Number(size)));
     at += Number(size) + 1;
   }
   return found;
@@ -71,7 +72,7 @@ function grep({ root, revision }, pattern, pathspecs) {
   return hits;
 }
 
-const globToRegExp = (glob) => new RegExp(`^${glob.replace(/\/$/, '').split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('.*')}$`);
+const globToRegExp = (glob) => new RegExp(`^${glob.replace(/^\.\//, '').replace(/\/$/, '').split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('.*')}$`);
 
 function readPackages(source, manifest) {
   const { files, read } = source;
