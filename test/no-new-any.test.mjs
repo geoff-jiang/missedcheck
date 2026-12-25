@@ -109,7 +109,7 @@ test('workflows that cannot be read are unknown, not a pass and not a refusal', 
   const called = repoWith(t, { files: warn, jobs: {} });
   write(called, '.github/workflows/ci.yml', 'on: pull_request\njobs:\n  checks:\n    uses: someone/else/.github/workflows/types.yml@v1\n');
   commitAll(called, 'Call another repository');
-  assert.match(detect(called).unknown, /cannot be read: `checks`: it calls someone\/else/);
+  assert.match(detect(called).unknown, /cannot be read: `checks`: it calls `someone\/else/);
 });
 
 test('a check that counts any already is a reason not to suggest it', (t) => {
