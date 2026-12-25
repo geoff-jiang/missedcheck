@@ -5,7 +5,7 @@ import { git, instructionFile, NeedsChoice, openRevision, packageManagerOf, read
 
 // npx does not put the command on the PATH, so suggestions must repeat it.
 // shortcut: runs from GitHub, change to "npx teralyst" when it is on npm
-export const command = process.env.npm_command === 'exec' ? 'npx github:geoff-jiang/missedcheck' : 'teralyst';
+export const command = process.env.npm_command === 'exec' ? 'npx github:geoff-jiang/teralyst' : 'teralyst';
 
 const settingsPath = '.claude/settings.json';
 const scriptPath = '.claude/hooks/teralyst.mjs';

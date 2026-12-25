@@ -13,7 +13,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/geoff-jiang/missedcheck.git"
+    "url": "git+https://github.com/geoff-jiang/teralyst.git"
   },
   "type": "module",
   "bin": {

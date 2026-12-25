@@ -55,7 +55,7 @@ test('a config that retries on CI applies, and the steps name its file, line and
   assert.match(steps, /job `e2e` in `\.github\/workflows\/ci\.yml`/);
   assert.match(steps, /failOnFlakyTests: !!process\.env\.CI/);
   assert.match(steps, /npx playwright test <file> --config=playwright\.config\.ts --repeat-each=30 --retries=0/);
-  assert.match(steps, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/flaky-report\.mjs/);
+  assert.match(steps, /raw\.githubusercontent\.com\/geoff-jiang\/teralyst\/main\/examples\/flaky-report\.mjs/);
   assert.match(playbook.proof(outcome.fill), /Add `e2e\/flaky-proof\.spec\.ts`[\s\S]*lists `flaky-proof\.spec\.ts > flaky proof`/);
   assert.doesNotMatch(steps, /stops the run after the first failure/);
   write(repo, 'playwright.config.ts', 'export default { retries: 2, maxFailures: process.env.CI ? 1 : undefined };\n');

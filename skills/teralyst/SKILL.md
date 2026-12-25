@@ -6,7 +6,7 @@ description: Set up checks, hooks and pull request tests that make a repository 
 Run this in the repository and follow what it prints:
 
 ```sh
-npx github:geoff-jiang/missedcheck start
+npx github:geoff-jiang/teralyst start
 ```
 
 It needs Node 22 or later, Git, and a `package.json` at the root. It reads committed files and

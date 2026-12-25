@@ -6,7 +6,7 @@ Makes your repo safer for coding agents, with your own agent as the guide.
 
 Tell your agent:
 
-> Run `npx github:geoff-jiang/missedcheck start` and walk me through it.
+> Run `npx github:geoff-jiang/teralyst start` and walk me through it.
 
 It explains what your repo is missing, recommends what to do, and asks you once. Then it sets
 up only what you approve, and plants a bug to show that each new check works. For example, it
@@ -15,7 +15,7 @@ fixes tests that never run on pull requests, or an agent that says "done" while 
 You can also install it as a skill, and then just ask your agent to make the repo safer:
 
 ```sh
-npx skills add geoff-jiang/missedcheck
+npx skills add geoff-jiang/teralyst
 ```
 
 ## What you choose
@@ -102,7 +102,7 @@ GitHub Actions. Hooks need Claude Code on macOS or Linux.
 Needs Node 22 or later and Git. It isn't on npm yet, so install it from GitHub:
 
 ```sh
-npm install --global github:geoff-jiang/missedcheck
+npm install --global github:geoff-jiang/teralyst
 ```
 
 Then, in the repo you want to check:

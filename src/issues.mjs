@@ -6,7 +6,7 @@ import { suggest, suggestionSections } from './suggest.mjs';
 
 export const label = 'teralyst';
 const limits = { open: 3, pages: 30, bytes: 60000 };
-const home = 'geoff-jiang/missedcheck';
+const home = 'geoff-jiang/teralyst';
 const withoutGh = (error) => error.message.replace(/^gh could not read them: /, '');
 
 // The marker is how Teralyst finds its own issues. Only an issue that also has the label is believed.
