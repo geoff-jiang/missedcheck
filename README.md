@@ -74,6 +74,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `show-your-work` | Screen changes merge without a picture |
 | `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
 | `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
+| `check-before-finishing` | Agent settings are committed, and no Stop hook runs a test, lint or type command |
 
 ## Commands
 
