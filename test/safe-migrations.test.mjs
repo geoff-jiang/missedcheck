@@ -254,7 +254,7 @@ test('a workflow that cannot be parsed is unknown, once a migration is risky and
   const repo = prismaRepo(t, { '20240101000000_a': index('User') });
   write(repo, '.github/workflows/broken.yml', 'on: [pull_request\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo).unknown, /broken\.yml: the YAML could not be parsed, so it is not known whether a workflow already guards migrations/);
+  assert.match(detect(repo).unknown, /broken\.yml`: the YAML could not be parsed, so it is not known whether a workflow already guards migrations/);
 });
 
 test('the steps use the repository\'s own paths, package manager and tools', (t) => {

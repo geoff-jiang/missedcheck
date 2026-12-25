@@ -68,7 +68,7 @@ test('packages list every workspace, root first, and leave out examples and unli
   const { packages } = readFacts(repo);
   assert.deepEqual(packages.map(({ dir }) => dir), ['.', 'apps/broken', 'apps/web', 'libs/a/b']);
   assert.deepEqual(packages.find(({ dir }) => dir === 'apps/web').manifest.scripts, { test: 'vitest' });
-  assert.deepEqual(packages.find(({ dir }) => dir === 'apps/broken').manifest, { missing: 'apps/broken/package.json could not be parsed' });
+  assert.deepEqual(packages.find(({ dir }) => dir === 'apps/broken').manifest, { missing: '`apps/broken/package.json` could not be parsed' });
 
   write(repo, 'package.json', JSON.stringify({ name: 'root' }));
   write(repo, 'pnpm-workspace.yaml', "packages:\n  - 'apps/*'\n  - '!apps/broken'\n");

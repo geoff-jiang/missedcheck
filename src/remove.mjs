@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename } from 'node:path';
+import { readPages } from './check.mjs';
 import { readFacts } from './facts.mjs';
 import { code, npxNote, plain } from './markdown.mjs';
 import { currentRules } from './measures.mjs';
@@ -35,19 +36,32 @@ function copiedScripts({ files, read }) {
 const notFound = (error) => /\b404\b|Not Found/.test(error.message);
 const unreadable = (error) => plain(error.message.replace(/^gh could not read them: /, '')).slice(0, 200);
 
+// A plan without rulesets has none that could require the check.
+function rulesOf({ rest }, repo, branch) {
+  try {
+    return rest(`${repo}/rules/branches/${encodeURIComponent(branch)}`);
+  } catch (error) {
+    if (/upgrade to github/i.test(error.message)) return [];
+    throw error;
+  }
+}
+
 function readGitHub(facts) {
   const github = facts.github();
   if (github.missing) return { unread: github.missing };
   const repo = `repos/${github.owner}/${github.name}`;
   const found = { repo: `${github.owner}/${github.name}`, rulesets: [], label: undefined, unread: [] };
   try {
-    found.rulesets = github.rest(`${repo}/rulesets`).filter(({ name }) => name === 'Require the lane check').map(({ id, name }) => ({ id, name }));
+    found.rulesets = readPages(github.rest, `${repo}/rulesets`).filter(({ name }) => name === 'Require the lane check').map(({ id, name }) => ({ id, name }));
   } catch (error) {
     found.unread.push(`the rulesets (${unreadable(error)})`);
   }
   try {
     const branch = github.rest(repo).default_branch;
     found.required = github.rest(`${repo}/branches/${encodeURIComponent(branch)}`).protection?.required_status_checks?.contexts?.includes(context) ? branch : undefined;
+    // A ruleset may have another name, or belong to the organization.
+    const rules = rulesOf(github, repo, branch).filter(({ type, parameters }) => type === 'required_status_checks' && parameters.required_status_checks.some((check) => check.context === context));
+    for (const { ruleset_id: id, ruleset_source: source, ruleset_source_type: type } of rules) if (!found.rulesets.some((ruleset) => ruleset.id === id)) found.rulesets.push({ id, source, shared: type !== 'Repository' });
   } catch (error) {
     found.unread.push(`the branch protection (${unreadable(error)})`);
   }
@@ -73,7 +87,10 @@ export function readRemove(directory, { ref = 'HEAD', github } = {}) {
   else if (remote.unread?.length) unread.push(...remote.unread.map((part) => `GitHub: ${part}`));
 
   const gate = [
-    ...(remote.rulesets ?? []).map(({ id, name }) => ({ what: `The ruleset ${code(name)} requires ${code(context)}`, how: `Delete it: ${code(`gh api --method DELETE repos/${remote.repo}/rulesets/${id}`)}, or in Settings, Rules, Rulesets.` })),
+    ...(remote.rulesets ?? []).map(({ id, name, source, shared }) => (name === undefined ? {
+      what: `The ruleset ${id} of ${code(source ?? remote.repo)} requires ${code(context)}`,
+      how: shared ? 'It covers more than this repository. Ask someone who manages it to take the check out.' : 'It may require more than this. Take the check out in Settings, Rules, Rulesets.',
+    } : { what: `The ruleset ${code(name)} requires ${code(context)}`, how: `Delete it: ${code(`gh api --method DELETE repos/${remote.repo}/rulesets/${id}`)}, or in Settings, Rules, Rulesets.` })),
     ...(remote.required ? [{ what: `Branch protection of ${code(remote.required)} requires ${code(context)}`, how: 'Remove the check from Settings, Branches.' }] : []),
   ];
   if (gate.length || here(lane)) {

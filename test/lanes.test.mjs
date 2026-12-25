@@ -254,3 +254,29 @@ test('proof is an unexpired artifact with something in it, named for the area, f
   assert.equal(judgeOne([proofArtifact(area, { workflow_run: { head_sha: sha('0') } }), proofArtifact(area)]).found, true);
   assert.deepEqual(judgeProof(['docs', area], [proofArtifact(area)], head).map(({ found }) => found), [false, true]);
 });
+
+test('a file nobody can read here, and a submodule that moved, are person', () => {
+  const unseen = (name, extra) => pick([file(name, 0, { patch: undefined, ...extra })]).lane;
+  for (const name of ['docs/tool.zip', 'docs/a.js', 'docs/a.wasm', 'docs/data.sqlite']) assert.equal(unseen(name), 'person', name);
+  for (const name of ['docs/a.PNG', 'docs/b.woff2', 'docs/c.pdf', 'docs/d.mp4']) assert.equal(unseen(name, { status: 'added' }), 'checks', name);
+  assert.equal(unseen('docs/.gitkeep', { status: 'added', sha: 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391' }), 'checks');
+  assert.equal(unseen('docs/old.zip', { status: 'removed' }), 'checks');
+  const moved = pick([file('docs/lib', 1, { deletions: 1, patch: `@@ -1 +1 @@\n-Subproject commit ${sha('1')}\n+Subproject commit ${sha('2')}` })]);
+  assert.equal(moved.lane, 'person');
+  assert.match(moved.reasons.find(({ kind }) => kind === 'incomplete').why, /submodule/);
+});
+
+test('minified files count as lines, because a person can also write one', () => {
+  assert.equal(pick([file('docs/app.min.js', 500)]).lane, 'person');
+});
+
+test('a path in another spelling is never less strict', () => {
+  const spelled = parseRules(JSON.stringify({ areas: [{ path: 'src', lane: 'checks' }, { path: 'src/auth', lane: 'person' }, { path: 'web/settings', lane: 'proof' }], oneWayDoors: ['src/r\u00e9sum\u00e9'] }));
+  const picked = (path) => pickLane({ files: [file(path)], changedFiles: 1, rules: spelled });
+  assert.equal(picked('src/Auth/login.js').lane, 'person');
+  assert.equal(picked('Src/a.js').lane, 'person');
+  assert.equal(picked('Web/Settings/a.ts').lane, 'person');
+  assert.deepEqual(picked('Web/Settings/a.ts').proofAreas, ['web/settings']);
+  assert.ok(kinds(picked('src/re\u0301sume\u0301/a.js')).includes('door'));
+  assert.equal(picked('src/Other/a.js').lane, 'checks');
+});

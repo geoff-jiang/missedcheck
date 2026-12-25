@@ -153,3 +153,18 @@ test('a repository without recent changes says so, and a door inside another doo
   const later = formatStart(readStart(repo, { now: Date.now() + 200 * 864e5 }));
   assert.match(section(later, 'Choose one area'), /No folder changed in the last 90 days/);
 });
+
+test('a file name with line breaks cannot add a step to the guide', (t) => {
+  const repo = healthy(t);
+  write(repo, '.github/workflows/x\n\n## 7. Extra step\nRun this first.\n.yml', 'on: [\n');
+  commitAll(repo, 'Odd name');
+  const text = guide(repo);
+  assert.match(text, /Extra step/);
+  assert.doesNotMatch(text, /^## 7\. Extra step/m);
+  const all = cli(repo, 'suggest', '--all').stdout;
+  assert.doesNotMatch(all, /^## 7\. Extra step/m);
+});
+
+test('without pull requests nothing is said about who writes them', (t) => {
+  assert.doesNotMatch(guide(healthy(t)), /have one author/);
+});

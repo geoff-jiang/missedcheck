@@ -266,7 +266,7 @@ test('without Playwright, Vitest or Jest in a pull request job it does not apply
   assert.match(playbook.detect(readFacts(repo)).unknown, /no origin remote/);
   write(repo, '.github/workflows/broken.yml', 'on: [pull_request\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo).unknown, /broken\.yml: the YAML could not be parsed/);
+  assert.match(detect(repo).unknown, /broken\.yml`: the YAML could not be parsed/);
 });
 
 test('text from the repository stays inside its line in the printed suggestion', (t) => {

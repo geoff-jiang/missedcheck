@@ -71,7 +71,7 @@ export function readStart(directory, { ref = 'HEAD', github, now } = {}) {
       waiting: results.filter(({ status, waitingFor }) => status === 'applies' && waitingFor.length),
       undecided: results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt),
     },
-    alone: pullRequests.missing ? undefined : new Set(pullRequests.map(({ author }) => author)).size <= 1,
+    alone: pullRequests.missing ? undefined : new Set(pullRequests.map(({ author }) => author)).size === 1,
     instructions: ['AGENTS.md', 'CLAUDE.md'].find((path) => facts.source.files.includes(path)) ?? 'AGENTS.md',
   };
 }

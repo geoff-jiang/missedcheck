@@ -185,3 +185,17 @@ test('the command line posts from the event file, and exits 1 when it could not 
   assert.equal(broken.status, 1);
   assert.match(broken.stderr, /#7 could not be checked: teralyst\.json: it is not valid JSON/);
 });
+
+test('when many pull requests are checked, none keeps an old success while it waits or when it cannot be read', () => {
+  const pulls = [{ number: 7, files: docs }, { number: 8, files: docs, head: sha('2') }];
+  assert.deepEqual(run({ pulls }, 'push', push()).states, ['1:pending', '2:pending', '1:success', '2:success']);
+  const github = fakeRepository({ rules, pulls });
+  const rest = github.rest.bind(github);
+  github.rest = (path, ...extra) => {
+    if (path === 'repos/acme/widgets/pulls/7') throw new Error('gh could not read them: Bad gateway (HTTP 502)');
+    return rest(path, ...extra);
+  };
+  const { failed } = postLane(github, { eventName: 'push', event: push() });
+  assert.deepEqual(failed.map(({ number }) => number), [7]);
+  assert.deepEqual(github.statuses.map(({ sha: commit, state }) => `${commit[0]}:${state}`), ['1:pending', '2:pending', '1:error', '2:success']);
+});
