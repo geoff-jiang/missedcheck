@@ -33,6 +33,7 @@ test('slow tests and no command for one file: it applies with the median, withou
   assert.match(outcome.why[0], /^The longest test step found took 80 seconds on GitHub \(median of the last 3 pull request runs of `\.github\/workflows\/ci\.yml` that passed\)/);
   assert.equal(outcome.fill.found.command, 'npx vitest run test/part0.test.js');
   assert.match(runOneTest.steps(outcome.fill)[2], /npx vitest run <path to the test file>/);
+  assert.equal(detect(repoWith(t, { files: { '.github/workflows/ci.yml': 'on: pull_request\njobs: { a: { steps: [{ name: Run npm test, run: "cd app\\nnpm test" }] } }\n' } })).applies, true, 'cd before the tests');
 });
 
 test('the command keeps the flags of the script and drops its files', (t) => {

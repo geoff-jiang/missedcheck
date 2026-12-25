@@ -30,11 +30,11 @@ export const kinds = {
   lint: /\blint(?::[\w-]+)?\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|stylelint|\bxo\b/,
 };
 const installing = /\b(?:install|add)\b|\bnpm ci\b/;
-// Commands that prepare a job, look at something or report, and so check nothing themselves. `if`, `VAR=x` and the like can come before one.
-const preparing = new RegExp(`^(?:(?:if|elif|then|else|do|while|until|!|sudo|time|\\w+=\\S*)\\s+)*(?:$|[-[(){}:]|\\w+=(?:\\S*$|["'$])|(?:${[
+// Commands that prepare a job, look at something or report, and so check nothing themselves. `if`, `VAR=x`, `(` and the like can come before one, and `VAR=$(` before the command it runs.
+const preparing = new RegExp(`^(?:(?:if|elif|then|else|do|while|until|!|sudo|time)\\s+|\\w+=(?:"(?:[^"$]|\\$(?!\\())*"|'[^']*'|(?:\\$\\{\\{[^}]*\\}\\}|(?!\\$\\{\\{)[^\\s"'(])*)(?:\\s+|$)|\\w+="?\\$\\(|[({]\\s*)*(?:$|[-[)}:]|(?:${[
   'if|then|else|do|fi|done|for|case|esac|exit|true|false|test|set|unset|export|read|sleep|echo|printf|cat|cd|ls|pwd|mkdir|rm|cp|mv|ln|touch|chmod|chown|date|command|which|find|grep|sed|awk|jq|sort|head|tail|tee|cut|tr|wc|diff|curl|wget|tar|zip|unzip|sha256sum|systemctl|sysctl',
-  'git|gh|corepack|nvm|rustup|pip3?|apt|apt-get|brew|(?:npm|pnpm|yarn|bun)\\s+(?:i|audit|cache|config|set|get|pack|publish|version|view|list|ls|dedupe|fetch|store)|yarn(?:\\s+--?\\S+)*\\s*$|\\w+\\s+(?:-v|--version)',
-].join('|')})(?=\\s|$))`);
+  'git|gh|corepack\\s+(?:enable|prepare|use)|node\\s+(?:-p|--print)|nvm|rustup|pip3?|apt|apt-get|brew|(?:npm|pnpm|yarn|bun)\\s+(?:i|audit|cache|config|set|get|pack|publish|version|view|list|ls|dedupe|fetch|store)|yarn(?:\\s+--?\\S+)*\\s*$|\\w+\\s+(?:-v|--version)',
+].join('|')})(?=[\\s)]|$))`);
 // An action may check something when its name says so. shortcut: an action with another name is taken to check nothing, read its action.yml when one is missed.
 const checkingAction = /\b(?:tests?|(?!commitlint)\w*lint(?:er)?|typecheck|cypress|playwright|pre-commit|jest|vitest|pytest|mypy|pyright|ruff|tox|nox)\b/i;
 
@@ -118,7 +118,9 @@ function readPackages(source, manifest) {
   })];
 }
 
-const prepares = (command) => installing.test(command) || command.split('|').every((part) => preparing.test(part.trim()));
+const prepares = (command) => (installing.test(command) && !/^(?:make|just|task)\s/.test(command)) || command.split('|').every((part) => preparing.test(part.trim()));
+const commandsOf = (run, matrix) => (typeof run === 'string' ? expandMatrix(run, matrix).replace(/\\\r?\n/g, ' ').split(/\n|&&|\|\||;/) : [])
+  .map((command) => command.trim()).filter((command) => command && !command.startsWith('#'));
 
 function runsOf(command, scripts) {
   if (prepares(command)) return [];
@@ -128,17 +130,18 @@ function runsOf(command, scripts) {
   return !found.includes('tests') && runsTests(command, scripts) ? ['tests', ...found] : found;
 }
 
-// The steps of a job, with those of the composite actions of this repository in place of the steps that use them.
+// The steps of a job, with those of the composite actions of this repository in place of the steps that use them. Actions such as nick-fields/retry are given the command they run.
 function stepsOf(steps, actions, depth = 0) {
   return (Array.isArray(steps) ? steps : []).flatMap((step) => {
     const action = /^\.\.?\//.test(step?.uses ?? '') && depth < 5 ? actions.get(posix.normalize(step.uses).replace(/\/$/, '')) : undefined;
-    return action ? stepsOf(action, actions, depth + 1) : [step];
+    return action ? stepsOf(action, actions, depth + 1) : [{ ...step, run: step?.run ?? step?.with?.run ?? step?.with?.command }];
   });
 }
 
-// What a job runs that nobody here knows, so that "it runs no tests" cannot be said. A script of package.json is known by its name and its text.
+// What a job runs that nobody here knows, so that "it runs no tests" cannot be said. A script of package.json is known by its name and its text, but a name such as `ci` says too little.
 function unsureOf(steps, commands, scripts) {
-  const strange = commands.filter((each) => !prepares(each) && !runsOf(each, scripts).length && !scriptsReachedBy(each, scripts).size);
+  const known = (script) => script && !/^(?:ci|check|verify|validate|all|unit|e2e|coverage)$/.test(script);
+  const strange = commands.filter((each) => !prepares(each) && !runsOf(each, scripts).length && !known([...scriptsReachedBy(each, scripts)][0]));
   // Lines are split without a shell parser, so some are the rest of a string. One that starts like a command says more.
   const command = strange.find((each) => /^[\w./]/.test(each)) ?? strange[0];
   const action = steps.map((step) => String(step?.uses ?? '').split('@')[0]).find((uses) => /^\.\.?\//.test(uses) || checkingAction.test(uses));
@@ -161,8 +164,7 @@ function readJobs(value, scripts, workflows, actions, trail = []) {
     const base = { id, top: id, name, needs, matrix: Boolean(job?.strategy?.matrix), conditional: job?.if !== undefined, condition: String(job?.if ?? ''), commands: [], runs: [] };
     if (typeof job?.uses !== 'string') {
       const steps = stepsOf(job?.steps, actions);
-      const commands = steps.flatMap((step) => (typeof step?.run === 'string' ? expandMatrix(step.run, job.strategy?.matrix).replace(/\\\r?\n/g, ' ').split(/\n|&&|\|\||;/) : []))
-        .map((command) => command.trim()).filter((command) => command && !command.startsWith('#'));
+      const commands = steps.flatMap(({ run }) => commandsOf(run, job.strategy?.matrix));
       return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))], unsure: unsureOf(steps, commands, scripts) }];
     }
     const path = /^\.\/(\.github\/workflows\/[^/@]+\.ya?ml)$/.exec(job.uses)?.[1];
@@ -177,7 +179,7 @@ function readJobs(value, scripts, workflows, actions, trail = []) {
 // The steps of a workflow that run tests, by the name GitHub shows. Browser tests are left out: they are slow for other reasons.
 function testStepNames(value, scripts) {
   return Object.values(value?.jobs ?? {}).flatMap((job) => (Array.isArray(job?.steps) ? job.steps : [])).flatMap((step) => {
-    if (typeof step?.run !== 'string' || !runsOf(step.run, scripts).includes('tests')) return [];
+    if (installing.test(step?.run) || !commandsOf(step?.run).some((each) => runsOf(each, scripts).includes('tests'))) return [];
     const reached = [step.run, ...[...scriptsReachedBy(step.run, scripts)].map((name) => scripts[name])].join('\n');
     return /playwright|cypress/.test(reached) ? [] : [step.name ?? `Run ${step.run.trim().split('\n')[0]}`];
   });

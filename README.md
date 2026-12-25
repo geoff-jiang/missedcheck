@@ -101,9 +101,9 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 
 Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
 checkout, or use AI. A fact that cannot be read is "unknown", and unknown never prompts a
-suggestion. A command or action Teralyst doesn't know, such as `tox`, makes a job unknown, never
-"runs no tests". Pull requests and required checks come from the GitHub CLI, and history needs a full
-clone, not a shallow one. Bot pull requests and vendored, generated, example, demo, fixture and
+suggestion. An unknown command, such as `tox`, or an action named after a check makes a job unknown,
+never "runs no tests". Pull requests and required checks come from the GitHub CLI, and history needs a
+full clone, not a shallow one. Bot pull requests and vendored, generated, example, demo, fixture and
 template files are left out. "Recent" means the last 60 merged pull requests or 90 days, whichever is fewer.
 Pull request titles and bodies are never printed.
 
