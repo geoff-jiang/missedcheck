@@ -15,6 +15,7 @@ import { playbooks } from './playbooks/index.mjs';
 //   mergedChanges(facts)         -> { lanes: { person | proof | checks | norules | unknown: { code, docs } }, total, direct, since, stopped }   by the rules just before each merge
 //   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, reverts, lastRevert, reworked }], outside, unread, stopped }
 //                                   Busiest first. `paths` are the folders to rank. Without them: the areas of teralyst.json, or folders worked out from the history when it has none.
+//   folders(facts)               -> [path], the folders that changed in the history, for ranking with areaStats(facts, { paths })
 //   laneMoves(facts)             -> { moves: [{ path, from, to, direction, at, sha }], since: { path: ms }, addedAt: { 'playbook area': ms } }
 //   suggestions(facts)           -> { accepted, declined, open }   of the issues Teralyst opened
 //   offers(facts)                -> [{ playbook, offered, accepted, declined }]   of the issues Teralyst opened, by the name in each issue
@@ -33,7 +34,7 @@ const settledChanges = 10;
 const laneCheck = 'teralyst/lane';
 const buckets = [...laneNames, 'norules', 'unknown'];
 const strictness = { person: 2, proof: 1, checks: 0 };
-const docsFile = /\.(?:mdx?|rst|adoc)$|(?:^|\/)docs?\//i;
+export const docsFile = /\.(?:mdx?|rst|adoc)$|(?:^|\/)docs?\//i;
 const revertTitle = /^\W*revert\b/i;
 // Folders that hold many projects, so the second level names the area.
 const containers = new Set(['apps', 'packages', 'libs', 'services', 'modules', 'plugins', 'crates', 'projects', 'src', 'lib', 'app']);
@@ -279,6 +280,13 @@ function folderOf(path) {
   return parts.slice(0, containers.has(parts[0]) && parts.length > 2 ? 2 : 1).join('/');
 }
 
+// The folders that changed in the history, as candidates for an area.
+export function folders(facts, options) {
+  const changes = changesOf(facts, options);
+  if (changes.missing) return changes;
+  return [...new Set(changes.commits.flatMap(({ files }) => files.flatMap(({ path, was }) => [path, was]).filter(Boolean).map(folderOf).filter(Boolean)))];
+}
+
 // The areas a commit touches. A renamed file counts for both names.
 const touched = (commit, areas) => new Set(commit.files.flatMap(({ path, was }) => [path, was]).filter(Boolean).map((path) => areaOf(path, areas)?.path).filter(Boolean));
 
@@ -288,7 +296,7 @@ export function areaStats(facts, options) {
   const rules = currentRules(facts);
   if (rules?.missing && !options?.paths) return rules;
   const lanes = new Map((rules?.areas ?? []).map(({ path, lane }) => [path, lane]));
-  const paths = options?.paths ?? (rules?.areas ? [...lanes.keys()] : [...new Set(changes.commits.flatMap(({ files }) => files.flatMap(({ path, was }) => [path, was]).filter(Boolean).map(folderOf).filter(Boolean)))]);
+  const paths = options?.paths ?? (rules?.areas ? [...lanes.keys()] : folders(facts, options));
   const areas = paths.map((path) => ({ path }));
   const stats = new Map(paths.map((path) => [path, { path, lane: lanes.get(path), merged: 0, docs: 0, lines: 0, fixes: 0, reverts: 0, reworked: 0 }]));
   const outside = { merged: 0, docs: 0 };
