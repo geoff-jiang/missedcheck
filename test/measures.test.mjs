@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
 import { approvalTime, areaStats, changesOf, eligibility, laneMap, laneMoves, mergedChanges, offers, parsePatch, stillInPlace, suggestions } from '../src/measures.mjs';
+import banPattern from '../src/playbooks/ban-pattern.mjs';
 import protectTheTests from '../src/playbooks/protect-the-tests.mjs';
 import stopHiddenFlakes from '../src/playbooks/stop-hidden-flakes.mjs';
 import { at, base, commitAll, fakeGitHub, fixture, git, mergeBranch, pullRequestFixture, run, squash, write } from './helpers.mjs';
@@ -266,6 +267,10 @@ test('the median time to approval skips the author, bots and pull requests nobod
 
 test('adopted playbooks are checked again after 30 days, and shown as CI-proven or shown by the team', (t) => {
   const repo = pullRequestFixture(t, { test: 'npm test', lint: 'npm run lint' });
+  // A playbook whose check cannot decide, whatever the repository holds.
+  const detect = banPattern.detect;
+  banPattern.detect = () => ({ unknown: 'not built yet' });
+  t.after(() => { banPattern.detect = detect; });
   const entry = (playbook, provenBy) => ({ playbook, area: 'src', provenBy });
   squash(repo, 'Adopt (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('ban-pattern', 'we watched it fail')] }) }, 40);
   squash(repo, 'Adopt more (#2)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('ban-pattern', 'we watched it fail'), entry('quiet-check', ciRun), entry('made-up', 'x')] }) }, 10);

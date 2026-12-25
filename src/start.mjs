@@ -150,8 +150,7 @@ function playbookSection({ playbooks: found, rules }) {
 }
 
 export function formatStart(start) {
-  const { revision, playbooks: found, alone, instructions, enforced } = start;
-  const history = found.offer.concat(found.undecided).some(({ name }) => name === 'ban-pattern');
+  const { revision, alone, instructions, enforced } = start;
   const sections = [
     ['Where the repository stands', standing(start)],
     ['Basics first', basicsSection(start)],
@@ -159,7 +158,7 @@ export function formatStart(start) {
     ['Ask once', ['Send one message with these questions, each with its recommendation. Say that "yes to all" accepts every recommendation, and that a yes lets you create branches and open pull requests, but not merge them, change repository settings or move an area to another lane.', '', ...questions(start).map((question, index) => `${index + 1}. ${question}`)]],
     ['Write teralyst.json', ['Put the answers in `teralyst.json`, with every new area in the `person` lane, and open a pull request. The developer merges it.', '', block(skeleton(start), 'json')]],
     ['Do the playbooks that apply', playbookSection(start)],
-    ...(history ? [['Repeated review comments', ['Run `teralyst history`. When 3 or more comments from people, in 2 or more pull requests, ask for the same thing, do `teralyst suggest --only ban-pattern`.']]] : []),
+    ['Repeated review comments', ['Run `teralyst history`. When 3 or more comments from people, in 2 or more pull requests, ask for the same thing, do `teralyst suggest --only ban-pattern`.']],
     ['One line for the agent instructions', [`Add this line to ${code(instructions)}, in a pull request: "When someone corrects you on something a tool could catch, propose the check in the same pull request."`]],
     ['Turn on the lane check, after a separate yes', [
       'Ask for a second yes. Then `teralyst check --workflow | git apply` adds the job that posts `teralyst/lane` on every pull request, and `teralyst suggest --workflow | git apply` adds the weekly job that opens suggestions. An administrator applies the rule that requires the check: `teralyst check --ruleset` prints it, and nothing here applies it.',

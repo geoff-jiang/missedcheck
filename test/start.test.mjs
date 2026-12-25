@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import banPattern from '../src/playbooks/ban-pattern.mjs';
 import { formatStart, readStart } from '../src/start.mjs';
 import { base, cli, commitAll, fakeGitHub, fixture, git, pullRequestFixture, squash, write } from './helpers.mjs';
 
@@ -120,16 +119,11 @@ test('without GitHub the guide still prints, and says what is unknown', (t) => {
   assert.doesNotMatch(text, /Recent pull requests have one author/);
 });
 
-test('a playbook that is not built yet is left out, and one that lands shows up with its step', (t) => {
-  const repo = healthy(t);
-  assert.doesNotMatch(guide(repo), /protect-the-tests|not built yet|Repeated review comments/);
-  const detect = banPattern.detect;
-  t.after(() => { banPattern.detect = detect; });
-  banPattern.detect = () => ({ applies: true, why: ['Three review comments ask for the same thing.'], key: 'k', fill: {} });
-  const text = guide(repo);
-  assert.match(section(text, 'Do the playbooks that apply'), /- `ban-pattern`: Three review comments ask for the same thing\./);
+test('repeated review comments get a step of their own, because suggest never raises that playbook', (t) => {
+  const text = guide(healthy(t));
+  assert.doesNotMatch(section(text, 'Do the playbooks that apply'), /ban-pattern/);
+  assert.match(text, /## \d+\. Repeated review comments\n\nRun `teralyst history`\. When 3 or more comments from people, in 2 or more pull requests, .*`teralyst suggest --only ban-pattern`/);
   assert.match(section(text, 'Do the playbooks that apply'), /leave the entry out and say so/);
-  assert.match(text, /## \d+\. Repeated review comments\n\nRun `teralyst history`\. When 3 or more comments from people, in 2 or more pull requests/);
 });
 
 test('names from the repository cannot break out of the guide', (t) => {
