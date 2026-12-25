@@ -4,11 +4,11 @@ import { neverPasses, runsTests, scriptsReachedBy } from './workflow.mjs';
 import { git, instructionFile, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 
 // npx does not put the command on the PATH, so suggestions must repeat it.
-// shortcut: runs from GitHub, change to "npx missedcheck" when it is on npm
-export const command = process.env.npm_command === 'exec' ? 'npx github:geoff-jiang/missedcheck' : 'missedcheck';
+// shortcut: runs from GitHub, change to "npx teralyst" when it is on npm
+export const command = process.env.npm_command === 'exec' ? 'npx github:geoff-jiang/missedcheck' : 'teralyst';
 
 const settingsPath = '.claude/settings.json';
-const scriptPath = '.claude/hooks/missedcheck.mjs';
+const scriptPath = '.claude/hooks/teralyst.mjs';
 const aggregateNames = ['verify', 'validate', 'check', 'ci'];
 const partNames = [['lint', 'lint:check', 'lint:all'], ['check'], ['typecheck', 'type-check', 'typecheck:all'], ['test', 'test:all']];
 const rewritesFiles = /(?:^|\s)--(?:write|fix)\b/;

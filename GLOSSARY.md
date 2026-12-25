@@ -16,3 +16,15 @@ maintainer can inspect before applying.
 **Verification evidence**:
 A record of which check ran against which revision, what it tested, and
 what happened.
+
+**Playbook**:
+One improvement a repository can make, such as requiring its checks. It reads
+facts about the repository, and says whether it applies, with the reason.
+
+**Fact**:
+Something a playbook reads once from files, Git history or GitHub. A fact
+that cannot be read is unknown, and unknown never prompts a suggestion.
+
+**Suggestion**:
+The first playbook that applies, printed with why it applies, steps for the
+team's own coding agent, how to prove it works, and how to undo it.

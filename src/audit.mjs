@@ -73,6 +73,9 @@ export function readPackage({ files, read }) {
 
 export const lockfileOf = { npm: ['package-lock.json', 'npm-shrinkwrap.json'], pnpm: ['pnpm-lock.yaml'], yarn: ['yarn.lock'], bun: ['bun.lock', 'bun.lockb'] };
 
+// Yarn 2 and later, whose commands differ from Yarn 1.
+export const isBerry = ({ files, read }) => files.includes('yarn.lock') && read('yarn.lock').includes('__metadata:');
+
 export function packageManagerOf({ files }, { packageManager }) {
   const declared = packageManager?.split('@')[0];
   const locked = Object.keys(lockfileOf).filter((name) => lockfileOf[name].some((path) => files.includes(path)));

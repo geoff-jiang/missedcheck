@@ -1,5 +1,5 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
-import { audit, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { audit, isBerry, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
 import { isCheck } from './hook.mjs';
 import { neverPasses, scriptsReachedBy } from './workflow.mjs';
@@ -39,7 +39,7 @@ function requireNoOtherTests(root) {
 const label = (run) => (run.includes('test') ? 'tests' : 'checks');
 
 // A repository that pins actions to commits expects new workflows to do the same.
-function pinActions(text, { files, read }) {
+export function pinActions(text, { files, read }) {
   const workflows = files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)).map(read).join('\n');
   return text.replace(/uses: ([\w./-]+)@\S+/g, (tagged, action) =>
     workflows.match(new RegExp(`uses: ${action}@[0-9a-f]{40}(?: +#.*)?`))?.[0] ?? tagged);
@@ -56,7 +56,7 @@ export function testWorkflow(source, manifest, before = [], run = ['test']) {
   if (manager === 'pnpm' && !manifest.packageManager && !manifest.devEngines?.packageManager) {
     throw new NeedsChoice('Add the pnpm version to "packageManager" in package.json first, so CI uses the same one.');
   }
-  const berry = manager === 'yarn' && read('yarn.lock').includes('__metadata:');
+  const berry = manager === 'yarn' && isBerry({ files, read });
   const versionFile = ['.nvmrc', '.node-version'].find((file) => files.includes(file));
   const node = `      - uses: actions/setup-node@v7
         with:
@@ -100,7 +100,7 @@ export function missingBuild({ files }, { main, module, bin, scripts }, run = ['
 export const publishesWorkflows = ({ files, read }, { files: published, private: hidden }) =>
   !hidden && !published && files.includes('.npmignore') && !/^\/?\.(?:github|\*)/m.test(read('.npmignore'));
 
-const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
+export const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
 
 export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
   const { revision, workflows } = audit(directory, ref);

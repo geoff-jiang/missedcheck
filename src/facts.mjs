@@ -1,0 +1,206 @@
+import { execFileSync } from 'node:child_process';
+import { posix } from 'node:path';
+import { parse } from 'yaml';
+import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
+import { plain } from './markdown.mjs';
+import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
+
+// Vendored, generated, example, fixture and template files are copies and output, not the team's own work.
+const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
+export const isOwn = (path) => !notOwn.test(path);
+
+const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
+const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+// What a command or script checks. quiet-check reads scripts with the same patterns.
+export const kinds = {
+  tests: /(?:^|[\s:/])(?:vitest|jest|mocha|ava|uvu|playwright test|cypress run|deno test|node (?:\S+ )*--test|tests?(?::[\w:-]+)?)(?=\s|$)/,
+  types: /\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|type-?check|check[-:]types/,
+  lint: /\blint(?::[\w-]+)?\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|stylelint|\bxo\b/,
+};
+const installing = /\b(?:install|add)\b|\bnpm ci\b/;
+
+const lazy = (compute) => {
+  let result;
+  return () => (result ??= attempt(compute));
+};
+
+function attempt(compute) {
+  try {
+    return compute();
+  } catch (error) {
+    return { missing: plain(error.message).slice(0, 300) };
+  }
+}
+
+// The first reason among facts that could not be read, or undefined.
+export const firstMissing = (...facts) => facts.find((fact) => fact?.missing)?.missing;
+
+// Many files in one process, as { path -> text }. A path that is not in the revision is left out.
+function readAll({ root, revision }, paths) {
+  const found = new Map();
+  const wanted = paths.filter((path) => !/[\n\r]/.test(path));
+  if (!wanted.length) return found;
+  const out = execFileSync('git', ['-C', root, 'cat-file', '--batch'], {
+    input: wanted.map((path) => `${revision}:${path}\n`).join(''), maxBuffer: 1024 ** 3, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let at = 0;
+  for (const path of wanted) {
+    const end = out.indexOf('\n', at);
+    const [, type, size] = out.toString('utf8', at, end).split(' ');
+    at = end + 1;
+    // "<name> missing" has no content after it.
+    if (size === undefined) continue;
+    if (type === 'blob') found.set(path, out.toString('utf8', at, at + Number(size)));
+    at += Number(size) + 1;
+  }
+  return found;
+}
+
+function grep({ root, revision }, pattern, pathspecs) {
+  let out;
+  try {
+    // -P, because \b and \s in an -E pattern match nothing on macOS.
+    out = git(root, 'grep', '-I', '-n', '-z', '-P', '--no-color', '-e', pattern, revision, '--', ...pathspecs);
+  } catch (error) {
+    if (error.status === 1) return [];
+    throw error;
+  }
+  const hits = [];
+  for (const [, path, line, text] of out.matchAll(/([^\0\n]+)\0(\d+)\0([^\n]*)\n?/g)) {
+    const file = path.slice(revision.length + 1);
+    if (isOwn(file)) hits.push({ path: file, line: Number(line), text });
+  }
+  return hits;
+}
+
+const globToRegExp = (glob) => new RegExp(`^${glob.replace(/^\.\//, '').replace(/\/$/, '').split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('.*')}$`);
+
+function readPackages(source, manifest) {
+  const { files, read } = source;
+  const globs = [manifest.workspaces?.packages ?? manifest.workspaces ?? []].flat().filter((glob) => typeof glob === 'string');
+  if (files.includes('pnpm-workspace.yaml')) globs.push(...(parse(read('pnpm-workspace.yaml'))?.packages ?? []));
+  const include = globs.filter((glob) => !glob.startsWith('!')).map(globToRegExp);
+  const exclude = globs.filter((glob) => glob.startsWith('!')).map((glob) => globToRegExp(glob.slice(1)));
+  const dirs = files.filter((path) => path.endsWith('/package.json') && isOwn(path)).map((path) => posix.dirname(path))
+    .filter((dir) => include.some((pattern) => pattern.test(dir)) && !exclude.some((pattern) => pattern.test(dir)));
+  const texts = readAll(source, dirs.map((dir) => `${dir}/package.json`));
+  return [{ dir: '.', manifest }, ...dirs.map((dir) => {
+    try {
+      return { dir, manifest: { scripts: {}, ...JSON.parse(texts.get(`${dir}/package.json`)) } };
+    } catch {
+      return { dir, manifest: { missing: `${dir}/package.json could not be parsed` } };
+    }
+  })];
+}
+
+function runsOf(command, scripts) {
+  if (installing.test(command)) return [];
+  const reached = [...scriptsReachedBy(command, scripts)];
+  const text = [command, ...reached.flatMap((name) => [name, scripts[name]])];
+  const found = Object.entries(kinds).filter(([, pattern]) => text.some((part) => pattern.test(part))).map(([kind]) => kind);
+  return !found.includes('tests') && runsTests(command, scripts) ? ['tests', ...found] : found;
+}
+
+// A job as GitHub shows it. A call to a workflow in this repository becomes that workflow's jobs, named "caller / job".
+function readJobs(value, scripts, workflows, trail = []) {
+  return Object.entries(value?.jobs ?? {}).flatMap(([id, job]) => {
+    const name = typeof job?.name === 'string' ? job.name : id;
+    const needs = [job?.needs ?? []].flat();
+    const base = { id, top: id, name, needs, matrix: Boolean(job?.strategy?.matrix), conditional: job?.if !== undefined, condition: String(job?.if ?? ''), commands: [], runs: [] };
+    if (typeof job?.uses !== 'string') {
+      const steps = Array.isArray(job?.steps) ? job.steps : [];
+      const commands = steps.flatMap((step) => (typeof step?.run === 'string' ? expandMatrix(step.run, job.strategy?.matrix).replace(/\\\r?\n/g, ' ').split(/\n|&&|\|\||;/) : []))
+        .map((command) => command.trim()).filter((command) => command && !command.startsWith('#'));
+      return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))] }];
+    }
+    const path = /^\.\/(\.github\/workflows\/[^/@]+\.ya?ml)$/.exec(job.uses)?.[1];
+    if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${job.uses}, which this tool cannot read` }];
+    return readJobs(workflows.get(path), scripts, workflows, [...trail, path]).map((called) => ({
+      ...called, id: `${id}/${called.id}`, top: id, name: `${name} / ${called.name}`, needs: [...needs, ...called.needs.map((need) => `${id}/${need}`)],
+      matrix: called.matrix || base.matrix, conditional: called.conditional || base.conditional,
+    }));
+  });
+}
+
+// Whether a workflow runs on pull requests as they change, and into which branches. One that runs when a pull request closes is a release job, not a check.
+function pullRequestTrigger(events) {
+  const { types, branches, 'branches-ignore': ignored } = events.pull_request ?? {};
+  const list = (value) => [value ?? []].flat().map(String);
+  const matches = (globs, branch) => globs.reduce((found, glob) => (glob.startsWith('!') ? found && !globToRegExp(glob.slice(1)).test(branch) : found || globToRegExp(glob).test(branch)), false);
+  return {
+    onPullRequest: 'pull_request' in events && (!types || list(types).includes('synchronize')),
+    into: (branch) => (branches ? matches(list(branches), branch) : !matches(list(ignored), branch)),
+  };
+}
+
+function readWorkflows(source, scripts) {
+  const paths = source.files.filter((path) => workflowFile.test(path));
+  const texts = readAll(source, paths);
+  const values = new Map();
+  const broken = new Map();
+  for (const path of paths) {
+    try {
+      values.set(path, parse(texts.get(path)) ?? {});
+    } catch {
+      broken.set(path, 'the YAML could not be parsed');
+    }
+  }
+  return paths.map((path) => {
+    if (broken.has(path)) return { path, missing: `${path}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
+    const value = values.get(path);
+    const events = eventMap(value.on);
+    const { paths: only, 'paths-ignore': ignored } = events.pull_request ?? {};
+    const jobs = readJobs(value, scripts, values);
+    // Bots such as labelers run on pull_request_target too. One that runs checks, or calls other workflows of this repository, may be the pull request checks.
+    const targeted = 'pull_request_target' in events && (jobs.some(({ runs }) => runs.length) || Object.values(value.jobs ?? {}).some((job) => /^\.\/\.github\/workflows\//.test(job?.uses ?? '')));
+    return { path, value, ...pullRequestTrigger(events), targeted, filtered: Boolean(only || ignored), jobs };
+  });
+}
+
+function readCommits({ root, revision }) {
+  if (git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('this is a shallow clone, so its history is incomplete');
+  const log = git(root, '-c', 'core.quotePath=false', 'log', '--first-parent', '-m', '--no-renames', '--since=90.days.ago', '--numstat', '--format=%x01%H%x02%an%x02%ae%x02%cI%x02%s', revision);
+  return log.split('\x01').slice(1).flatMap((entry) => {
+    const [header, ...lines] = entry.split('\n');
+    const [sha, name, email, date, ...subject] = header.split('\x02');
+    if (bot.test(`${name} ${email}`)) return [];
+    const files = lines.filter((line) => line.includes('\t') && !line.endsWith('"')).map((line) => line.split('\t'))
+      .filter(([, , path]) => isOwn(path)).map(([added, deleted, path]) => ({ path, added: Number(added) || 0, deleted: Number(deleted) || 0 }));
+    return [{ sha, subject: subject.join('\x02'), author: email, date, files }];
+  });
+}
+
+// What can be read about a revision, each fact only when first asked for and then once.
+// Anything that cannot be read is { missing: 'reason' }. A stand-in for GitHub can be passed as `github`.
+export function readFacts(directory, { ref = 'HEAD', github } = {}) {
+  const opened = openRevision(directory, ref);
+  const source = { ...opened, grep: (pattern, ...pathspecs) => grep(opened, pattern, pathspecs), readAll: (paths) => readAll(opened, paths) };
+  const api = lazy(() => github ?? connect(opened.root));
+  const manifest = lazy(() => readPackage(source));
+  const scripts = () => manifest().scripts ?? manifest();
+  const workflows = lazy(() => readWorkflows(source, manifest().scripts ?? {}));
+  const packages = lazy(() => (manifest().missing ? manifest() : readPackages(source, manifest())));
+  const needGitHub = (read) => lazy(() => {
+    if (api().missing) return api();
+    return read(api());
+  });
+  return {
+    source,
+    get manifest() { return manifest(); },
+    get scripts() { return scripts(); },
+    get manager() { return manifest().missing ? manifest() : packageManagerOf(source, manifest()); },
+    get packages() { return packages(); },
+    get workflows() { return workflows(); },
+    commits: lazy(() => readCommits(source)),
+    required: needGitHub((connection) => readRequired(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
+    // Pull request runs of the workflows that run tests, and those that passed on a later attempt after an earlier one failed.
+    reruns: needGitHub((connection) => {
+      if (workflows().missing) return workflows();
+      const paths = new Set(workflows().filter(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ runs }) => runs.includes('tests'))).map(({ path }) => path));
+      return readReruns(connection.rest, connection, paths);
+    }),
+    ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
+    pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
+  };
+}
