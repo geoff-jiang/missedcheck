@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { parse } from 'yaml';
+import { isCode, isTestFile, silencersAdded, sourceStays } from '../examples/weakened-checks.mjs';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
 import { plain } from './markdown.mjs';
@@ -177,6 +178,44 @@ function readCommits({ root, revision }) {
   });
 }
 
+// Git's -G takes extended regular expressions: this finds the commits whose patch mentions what silencersAdded then counts.
+const silencerLines = String.raw`\.(skip|only|fixme)[.[:alnum:]_]*[[:space:]]*\(|x(it|test|describe|context|specify)[.[:alnum:]_]*[[:space:]]*\(|fdescribe|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)`;
+const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+// Commits of the last 90 days that add a net new skip or silencer, or delete a test file while the code it tests stays and the test did not move.
+// { total: commits looked at, found: [{ sha, subject, date, kinds, deleted }] }
+function readWeakenings({ root, revision }) {
+  if (git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('this is a shallow clone, so its history is incomplete');
+  const list = (...args) => git(root, '-c', 'core.quotePath=false', 'log', '--first-parent', '-m', '--no-renames', '--since=90.days.ago', ...args, revision);
+  const tree = new Set(git(root, 'ls-tree', '-r', '-z', '--name-only', revision).split('\0').filter(Boolean));
+  const withSilencer = new Set(list('-G', silencerLines, '--format=%H').split('\n').filter(Boolean));
+  const commits = list('--name-status', '--format=%x01%H%x02%an%x02%ae%x02%s').split('\x01').slice(1).flatMap((entry) => {
+    const [header, ...lines] = entry.split('\n');
+    const [sha, name, email, ...subject] = header.split('\x02');
+    if (bot.test(`${name} ${email}`)) return [];
+    const changes = lines.filter((line) => line.includes('\t') && !line.endsWith('"')).map((line) => line.split('\t')).filter(([, path]) => isOwn(path));
+    return [{ sha, subject: subject.join('\x02'), changes }];
+  });
+  const found = [];
+  for (const { sha, subject, changes } of commits) {
+    const stem = (path) => path.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+    const added = changes.filter(([status, path]) => status === 'A' && isTestFile(path)).map(([, path]) => stem(path));
+    const deleted = changes.filter(([status, path]) => status === 'D' && isTestFile(path) && !added.includes(stem(path)) && sourceStays(path, tree)).map(([, path]) => path);
+    const kinds = [];
+    if (withSilencer.has(sha)) {
+      const parent = git(root, 'rev-list', '--parents', '-n', '1', sha).trim().split(' ')[1] ?? emptyTree;
+      const patch = git(root, '-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', parent, sha);
+      for (const part of patch.split(/^diff --git /m).slice(1)) {
+        const path = /^\+\+\+ b\/(.+)$/m.exec(part)?.[1];
+        const hunks = part.search(/^@@/m);
+        if (path && hunks >= 0 && isOwn(path) && isCode(path)) kinds.push(...silencersAdded(part.slice(hunks), path).map(({ kind }) => kind));
+      }
+    }
+    if (kinds.length || deleted.length) found.push({ sha, subject, kinds: [...new Set(kinds)], deleted });
+  }
+  return { total: commits.length, found };
+}
+
 // What can be read about a revision, each fact only when first asked for and then once.
 // Anything that cannot be read is { missing: 'reason' }. A stand-in for GitHub can be passed as `github`.
 export function readFacts(directory, { ref = 'HEAD', github } = {}) {
@@ -200,6 +239,7 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
     get packages() { return packages(); },
     get workflows() { return workflows(); },
     commits: lazy(() => readCommits(source)),
+    weakenings: lazy(() => readWeakenings(source)),
     required: needGitHub((connection) => readRequired(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     // Pull request runs of the workflows that run tests, and those that passed on a later attempt after an earlier one failed.
     reruns: needGitHub((connection) => {

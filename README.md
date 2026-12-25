@@ -81,6 +81,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `check-instructions` | `AGENTS.md` or `CLAUDE.md` names files or scripts that don't exist, or is too long |
 | `guard-one-way-doors` | Migrations, login, billing or workflows have no owner who must review them |
 | `stop-hidden-flakes` | Tests pass on a retry and nobody is told |
+| `protect-the-tests` | Many commits add a skip or a silence, or delete a test while its code stays, and no check sends them to a person |
 | `fix-needs-failing-test` | Many bug fixes merge without a test |
 | `freeze-old-problems` | ESLint or Oxlint lets lint pass with many warnings, and no file holds the old ones |
 | `quiet-check` | Lint, types and tests have no single command |
