@@ -18,6 +18,7 @@ import { playbooks } from './playbooks/index.mjs';
 //   folders(facts)               -> [path], the folders that changed in the history, for ranking with areaStats(facts, { paths })
 //   laneMoves(facts)             -> { moves: [{ path, from, to, direction, at, sha }], since: { path: ms }, addedAt: { 'playbook area': ms } }
 //   suggestions(facts)           -> { accepted, declined, open }   of the issues Teralyst opened
+//   offers(facts)                -> [{ playbook, offered, accepted, declined }]   of the issues Teralyst opened, by the name in each issue
 //   stillInPlace(facts)          -> { entries: [{ playbook, area, provenBy, proven: ci | team, addedAt, status: in-place | applies-again | not-due | unknown, reason }] }
 //   approvalTime(facts)          -> { median: ms, count, of }
 //   eligibility(facts)           -> [{ path, lane, to, eligible: true | false | undefined, met, unmet, unknown }], the bar for moving each area one lane
@@ -383,6 +384,18 @@ export function suggestions(facts, options) {
       declined: issues.filter(({ open, completed }) => !open && !completed).length,
       open: issues.filter(({ open }) => open).length,
     };
+  });
+}
+
+// The issues Teralyst opened, counted for each playbook name found in them. Names come from the issues, so a caller must check them against its own list.
+export function offers(facts, options) {
+  return once(facts, options, 'offers', () => {
+    const github = need(facts.github());
+    const found = readIssues(github.rest, github);
+    return [...new Set(found.map(({ playbook }) => playbook))].map((playbook) => {
+      const own = found.filter((issue) => issue.playbook === playbook);
+      return { playbook, offered: own.length, accepted: own.filter(({ open, completed }) => !open && completed).length, declined: own.filter(({ open, completed }) => !open && !completed).length };
+    });
   });
 }
 
