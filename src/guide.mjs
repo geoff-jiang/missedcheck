@@ -2,7 +2,7 @@ import { audit, openRevision, packageManagerOf, readPackage } from './audit.mjs'
 import { choicesPath, readChoices } from './choices.mjs';
 import { handoffs } from './handoffs.mjs';
 import { command as self } from './hook.mjs';
-import { formatStatus, readInstructions, readStatus, sample } from './status.mjs';
+import { formatStatus, readInstructions, readStatus, sample } from './old-status.mjs';
 
 const linters = /^(?:eslint|oxlint|@biomejs\/biome|xo|standard|tslint)$/;
 const formatters = /^(?:prettier|@biomejs\/biome|oxfmt|dprint|xo|standard|@stylistic\/eslint-plugin)$/;

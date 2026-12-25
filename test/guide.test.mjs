@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { handoffs } from '../src/handoffs.mjs';
+import { formatStatus, readStatus } from '../src/old-status.mjs';
 import { cli, fixture, git, run, testWorkflow, workflow, write } from './helpers.mjs';
 
 const github = { required: { branch: 'main', names: [] }, lastMerged: { missing: 'none yet' } };
 const read = (repo) => readGuide(repo, 'HEAD', () => github);
+// The status of the old start, which `teralyst status` no longer prints.
+const oldStatus = (repo) => readStatus(repo, 'HEAD', () => github);
 const commit = (repo) => {
   git(repo, 'add', '--all');
   git(repo, 'commit', '-qm', 'Change');
@@ -96,7 +99,7 @@ test('status lists what is new since the last review, and only that', (t) => {
   write(repo, 'src/billing/refund.js', 'export const refund = 1;\n');
   write(repo, 'src/tax.js', 'export const rate = 0.07;\n'.repeat(40));
   commit(repo);
-  const { stdout } = cli(repo, 'status');
+  const stdout = formatStatus(oldStatus(repo));
   assert.match(stdout, /src\/billing\/ \(2 files, no tests\)/);
   assert.match(stdout, /src\/tax\.js \(wrong totals\): 80 lines changed/);
   assert.match(stdout, /Look only at what is new: src\/billing, src\/tax\.js/);
@@ -104,7 +107,7 @@ test('status lists what is new since the last review, and only that', (t) => {
 
   write(repo, 'teralyst.json', JSON.stringify({ reviewedAt: 'abcdef1234567890' }));
   commit(repo);
-  assert.match(cli(repo, 'status').stdout, /cannot compare with abcdef1234567890/);
+  assert.match(formatStatus(oldStatus(repo)), /cannot compare with abcdef1234567890/);
 });
 
 test('a broken choices file is explained', (t) => {
@@ -115,9 +118,7 @@ test('a broken choices file is explained', (t) => {
   ]) {
     write(repo, 'teralyst.json', text);
     commit(repo);
-    const result = cli(repo, 'status');
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, message);
+    assert.throws(() => oldStatus(repo), message);
   }
 });
 

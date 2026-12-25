@@ -10,7 +10,7 @@ import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.
 const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 export const isOwn = (path) => !notOwn.test(path);
 
-const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
+export const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 // What a command or script checks. quiet-check reads scripts with the same patterns.
 export const kinds = {
@@ -36,25 +36,31 @@ function attempt(compute) {
 // The first reason among facts that could not be read, or undefined.
 export const firstMissing = (...facts) => facts.find((fact) => fact?.missing)?.missing;
 
-// Many files in one process, as { path -> text }. A path that is not in the revision is left out.
-function readAll({ root, revision }, paths) {
+// Many `revision:path` names in one process, as { name -> text }. A name that is not a file is left out.
+export function readBlobs(root, names) {
   const found = new Map();
-  const wanted = paths.filter((path) => !/[\n\r]/.test(path));
+  const wanted = names.filter((name) => !/[\n\r]/.test(name));
   if (!wanted.length) return found;
   const out = execFileSync('git', ['-C', root, 'cat-file', '--batch'], {
-    input: wanted.map((path) => `${revision}:${path}\n`).join(''), maxBuffer: 1024 ** 3, stdio: ['pipe', 'pipe', 'ignore'],
+    input: wanted.map((name) => `${name}\n`).join(''), maxBuffer: 1024 ** 3, stdio: ['pipe', 'pipe', 'ignore'],
   });
   let at = 0;
-  for (const path of wanted) {
+  for (const name of wanted) {
     const end = out.indexOf('\n', at);
     const [, type, size] = out.toString('utf8', at, end).split(' ');
     at = end + 1;
     // "<name> missing" has no content after it.
     if (size === undefined) continue;
-    if (type === 'blob') found.set(path, out.toString('utf8', at, at + Number(size)));
+    if (type === 'blob') found.set(name, out.toString('utf8', at, at + Number(size)));
     at += Number(size) + 1;
   }
   return found;
+}
+
+// Many files of one revision, as { path -> text }. A path that is not in the revision is left out.
+function readAll({ root, revision }, paths) {
+  const blobs = readBlobs(root, paths.map((path) => `${revision}:${path}`));
+  return new Map(paths.filter((path) => blobs.has(`${revision}:${path}`)).map((path) => [path, blobs.get(`${revision}:${path}`)]));
 }
 
 function grep({ root, revision }, pattern, pathspecs) {
@@ -187,6 +193,7 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
   });
   return {
     source,
+    github: api,
     get manifest() { return manifest(); },
     get scripts() { return scripts(); },
     get manager() { return manifest().missing ? manifest() : packageManagerOf(source, manifest()); },

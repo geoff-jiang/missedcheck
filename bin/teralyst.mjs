@@ -22,7 +22,7 @@ Commands:
   start    Print a guide for your coding agent, based on what this repository is missing
   suggest  Print the first improvement that fits this repository, with steps for your coding agent
            (--open turns it into a GitHub issue, --workflow adds a weekly job that does so)
-  status   Say what protects this repository, what does not, and what to do next
+  status   Show which areas are in which lane, what happened there lately, and one next step (read-only)
   handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
   audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
@@ -167,7 +167,7 @@ function main() {
   }
   if (command === 'handoff') return process.stdout.write(formatHandoff(handoff, readGuide(directory, values.ref)));
   if (command === 'status') {
-    const status = readStatus(directory, values.ref);
+    const status = readStatus(directory, { ref: values.ref });
     process.stdout.write(values.json ? `${JSON.stringify(status, null, 2)}\n` : formatStatus(status));
     return;
   }
