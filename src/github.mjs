@@ -102,3 +102,31 @@ export function readPullRequests(graphql, now = Date.now()) {
     truncated: pr.files.totalCount > pr.files.nodes.length,
   }));
 }
+
+export const rerunLimits = { days: 14, workflows: 5, pages: 3, runs: 50, checked: 30, confirmed: 5 };
+
+// Pull request runs of the first 5 workflows in `paths` from the last 14 days: how many, and which passed on a later attempt after an
+// earlier attempt failed. GitHub requests: at most 3 pages for each workflow, then at most 2 for each of the newest 30 runs that passed on a later attempt.
+export function readReruns(rest, { owner, name }, paths, now = Date.now()) {
+  const since = `${new Date(now - rerunLimits.days * 864e5).toISOString().slice(0, 19)}Z`;
+  const base = `repos/${owner}/${name}/actions`;
+  let total = 0;
+  const runs = [];
+  for (const path of [...paths].slice(0, rerunLimits.workflows)) {
+    for (let page = 1; page <= rerunLimits.pages; page += 1) {
+      const found = rest(`${base}/workflows/${encodeURIComponent(path.replace(/^.*\//, ''))}/runs?event=pull_request&created=%3E%3D${since}&per_page=100&exclude_pull_requests=true&page=${page}`);
+      if (page === 1) total += found.total_count;
+      runs.push(...found.workflow_runs.map((run) => ({ ...run, path })));
+      if (found.workflow_runs.length < 100) break;
+    }
+  }
+  const reruns = [];
+  if (total >= rerunLimits.runs) {
+    const passed = runs.filter(({ run_attempt: attempt, conclusion }) => attempt > 1 && conclusion === 'success').slice(0, rerunLimits.checked);
+    for (const { id, run_attempt: attempt, html_url: url, path } of passed) {
+      if ([...new Set([attempt - 1, 1])].some((earlier) => rest(`${base}/runs/${id}/attempts/${earlier}`).conclusion === 'failure')) reruns.push({ id, attempt, url, path });
+      if (reruns.length === rerunLimits.confirmed) break;
+    }
+  }
+  return { runs: total, reruns };
+}

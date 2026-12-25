@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { parse } from 'yaml';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
-import { connect, readOwnerReview, readPullRequests, readRequired } from './github.mjs';
+import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
 import { plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
@@ -179,6 +179,12 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
     get workflows() { return workflows(); },
     commits: lazy(() => readCommits(source)),
     required: needGitHub((connection) => readRequired(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
+    // Pull request runs of the workflows that run tests, and those that passed on a later attempt after an earlier one failed.
+    reruns: needGitHub((connection) => {
+      if (workflows().missing) return workflows();
+      const paths = new Set(workflows().filter(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ runs }) => runs.includes('tests'))).map(({ path }) => path));
+      return readReruns(connection.rest, connection, paths);
+    }),
     ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
   };
