@@ -4,7 +4,7 @@ import { readFacts } from '../src/facts.mjs';
 import { choose, formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
 import requireChecks from '../src/playbooks/require-checks.mjs';
 import { playbooks } from '../src/playbooks/index.mjs';
-import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, write, writeWorkflow } from './helpers.mjs';
+import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, pullRequestJobs, write, writeWorkflow } from './helpers.mjs';
 
 const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github: fakeGitHub(options) }));
 const checks = { test: 'npm test', lint: 'npm run lint' };
@@ -203,4 +203,18 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
 
   assert.match(cli(pullRequestFixture(t), 'suggest', '--all', '--json').stdout, /no origin remote/);
   assert.notEqual(cli(repo, 'audit', '--all').status, 0);
+});
+
+test('checks that run on pull_request_target are unknown, and a bot on that event is not a check', (t) => {
+  const repo = pullRequestFixture(t, { test: 'npm test' }, { on: 'pull_request_target' });
+  assert.match(detect(repo).unknown, /`\.github\/workflows\/ci\.yml` runs on pull_request_target/);
+  const bot = pullRequestFixture(t, { label: 'echo label' }, { on: 'pull_request_target' });
+  assert.equal(detect(bot).applies, false);
+});
+
+test('the gate job of a workflow file that starts with a digit has a name GitHub accepts', (t) => {
+  const repo = pullRequestFixture(t);
+  writeWorkflow(repo, '01-ci.yml', pullRequestJobs({ unit: 'npm test' }, { unit: { if: 'github.event.pull_request.draft == false' } }));
+  commitAll(repo, 'Numbered workflow');
+  assert.deepEqual(detect(repo).fill.gates.map(({ id }) => id), ['_01-ci-passed']);
 });

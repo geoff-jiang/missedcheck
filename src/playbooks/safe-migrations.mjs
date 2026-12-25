@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { isOwn } from '../facts.mjs';
 import { example } from '../examples.mjs';
-import { block, code, indent } from '../markdown.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
 
 const LATEST = 40;
 const byName = new Intl.Collator('en', { numeric: true }).compare;
@@ -251,8 +251,8 @@ const squawkConfig = (tool, version) => [
 ].join('\n');
 
 const prismaDiff = ({ major, schema = '<schema.prisma>', root }) => (major >= 7
-  ? `prisma migrate diff --from-migrations ${root} --to-schema ${schema} --exit-code`
-  : `prisma migrate diff --from-migrations ${root} --to-schema-datamodel ${schema} --shadow-database-url "$SHADOW_DATABASE_URL" --exit-code`);
+  ? `prisma migrate diff --from-migrations ${shell(root)} --to-schema ${schema} --exit-code`
+  : `prisma migrate diff --from-migrations ${shell(root)} --to-schema-datamodel ${schema} --shadow-database-url "$SHADOW_DATABASE_URL" --exit-code`);
 
 const concurrently = {
   prisma: 'Prisma 6.19.3 runs a file with one statement outside a transaction, so it works there. A file with two or more statements runs as one transaction and fails, even next to `SET lock_timeout`, and Prisma then refuses later migrations (P3009) until `prisma migrate resolve --rolled-back <name>`. Newer Prisma may accept more, but alone is safe in every version.',
@@ -334,8 +334,7 @@ export default {
 
   steps({ tool, tools, dirs, manager, workspace, versions, workflow, prisma, instructions }) {
     const run = runners[manager] ?? 'npx --yes squawk-cli@<version>';
-    // Folder names come from the repository and end up in a shell command.
-    const pathspec = dirs.map((dir) => (/^[\w./-]+$/.test(dir) ? dir : `'${dir.replaceAll("'", "'\\''")}'`)).join(' ');
+    const pathspec = dirs.map(shell).join(' ');
     const guess = versions.length ? `This tool found ${versions.map(({ major, file }) => `${code(`postgres:${major}`)} in ${code(file)}`).join(', ')}, which may not be production.` : 'No Postgres version was found in the CI or compose files, so ask the person.';
     const job = `name: Migration safety
 on: pull_request

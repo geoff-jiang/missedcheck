@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { firstMissing } from '../facts.mjs';
-import { block, code, indent } from '../markdown.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
 
 // A job named "test (${{ matrix.os }})" shows up as "test (ubuntu-latest)", and a matrix job without a name as "test (a, b)".
 function matchesCheck({ name, matrix }, check) {
@@ -27,7 +27,8 @@ const list = (items) => items.map((item) => code(item)).join(', ');
 const stem = (file) => posix.basename(file).replace(/\.ya?ml$/, '').replace(/[^\w-]/g, '-');
 
 function gateFor(file, jobs, taken) {
-  let id = `${stem(file)}-passed`;
+  // A job id starts with a letter or an underscore, and a workflow can be called 01-ci.yml.
+  let id = `${stem(file)}-passed`.replace(/^(?![A-Za-z_])/, '_');
   while (taken.has(id)) id += '-gate';
   return { file, id, needs: [...new Set(jobs.map(({ top }) => top))] };
 }
@@ -57,6 +58,8 @@ export default {
     const checking = onPullRequests.filter(({ runs }) => runs.length);
     const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...onPullRequests.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
     if (!checking.length) {
+      const targeted = workflows.find((workflow) => workflow.targeted);
+      if (targeted) return { unknown: `${code(targeted.path)} runs on pull_request_target, which this tool does not read, so it is not known whether a pull request job runs checks` };
       return blind.length ? { unknown: `part of the workflows cannot be read (${blind[0]}), so it is not known whether a pull request job runs checks` }
         : { applies: false, because: 'no pull request job runs tests, a type check or lint' };
     }
@@ -111,7 +114,7 @@ export default {
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')`;
     return [
       `List the pull request jobs that run tests, types or lint, with the exact check names GitHub shows. This tool found:\n${jobs.map(({ file, name, runs }) => `   - ${code(name)} in ${code(file)} (${runs.join(', ')})`).join('\n')}\n   Compare them with the Checks tab of a recent pull request. If a name is built from a matrix or an expression, do not require it by hand.`,
-      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${posix.basename(jobs[0].file)} --limit 50 --json attempt,conclusion,databaseId`)}. A run that passed on a second attempt without a new commit failed on its own. Leave out any job that does that, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
+      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${shell(posix.basename(jobs[0].file))} --limit 50 --json attempt,conclusion,databaseId`)}. A run that passed on a second attempt without a new commit failed on its own. Leave out any job that does that, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
       reused.length && !gates.length
         ? `${reused.map(({ file, name }) => `${code(name)} in ${code(file)}`).join(' and ')} already ${reused.length === 1 ? 'waits' : 'wait'} for these jobs and ${reused.length === 1 ? 'runs' : 'run'} when they fail, so require ${reused.length === 1 ? 'it' : 'them'} and do not add a gate job. A skipped check counts as passed, which is why a gate has to run even when a job fails.`
         : gates.length

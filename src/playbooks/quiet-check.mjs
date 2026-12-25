@@ -1,4 +1,4 @@
-import { firstMissing } from '../facts.mjs';
+import { firstMissing, kinds as patterns } from '../facts.mjs';
 import { example } from '../examples.mjs';
 import { isCheck } from '../hook.mjs';
 import { block, code, indent } from '../markdown.mjs';
@@ -13,9 +13,7 @@ const checks = [
 ];
 const aggregates = ['check', 'verify', 'validate', 'ci'];
 const reaches = {
-  lint: /\blint(?::[\w-]+)?\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|stylelint|\bxo\b/,
-  types: /\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|type-?check|check[-:]types/,
-  tests: /(?:^|[\s:/])(?:vitest|jest|mocha|ava|uvu|playwright test|cypress run|deno test|node (?:\S+ )*--test|tests?(?::[\w:-]+)?)(?=\s|$)/,
+  ...patterns,
   format: /prettier|format|dprint|oxfmt|\bbiome (?:ci|check|format)\b/,
 };
 // Hooks, installs and releases are not commands someone runs to check their work.

@@ -2,8 +2,8 @@ import { posix } from 'node:path';
 import { example } from '../examples.mjs';
 import { firstMissing } from '../facts.mjs';
 import { rerunLimits } from '../github.mjs';
-import { block, code, indent } from '../markdown.mjs';
-import { eventMap, expandMatrix } from '../workflow.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
+import { expandMatrix } from '../workflow.mjs';
 
 const configFile = /^playwright\.config\.[cm]?[jt]s$/;
 const jsFiles = ['*.ts', '*.js', '*.mjs', '*.cjs', '*.mts', '*.cts', '*.json', '*.yml', '*.yaml', '*.sh'];
@@ -167,8 +167,7 @@ export default {
     const commands = commandsOf(steps, [...packages, ...directoryPackages(facts, steps, packages)]);
     const runners = Object.keys(used).filter((runner) => commands.some(({ line }) => used[runner].test(line)));
     const blind = commands.some(({ line }) => unreadable.test(line));
-    // A workflow that a bot such as a labeler runs on pull_request_target has no tests. One that calls other workflows may be the pull request checks.
-    const targeted = workflows.find(({ value, jobs }) => 'pull_request_target' in eventMap(value?.on) && (jobs.some(({ runs }) => runs.includes('tests')) || Object.values(value?.jobs ?? {}).some(({ uses }) => /^\.\/\.github\/workflows\//.test(uses ?? ''))));
+    const targeted = workflows.find((workflow) => workflow.targeted);
     if (!runners.length) {
       if (targeted) return { unknown: `${code(targeted.path)} runs on pull_request_target, which this tool does not read, so it is not known whether pull requests run Playwright, Vitest or Jest` };
       return blind ? { unknown: 'a pull request job runs a script this tool cannot read, so it is not known whether it runs Playwright, Vitest or Jest' } : { applies: false, because: 'no pull request job runs Playwright, Vitest or Jest' };
@@ -202,7 +201,7 @@ export default {
       retrying: first,
       others: [...new Set(retrying.slice(1).map(({ config }) => config))].filter((config) => config !== first?.config),
       exec: execWith[manager] ?? 'npx',
-      uploadRef: steps.map(({ step }) => step?.uses).find((uses) => /^actions\/upload-artifact@/.test(uses ?? '')) ?? 'actions/upload-artifact@v4',
+      uploadRef: steps.map(({ step }) => step?.uses).find((uses) => /^actions\/upload-artifact@/.test(uses ?? '')) ?? 'actions/upload-artifact@v7',
       runner: runners.find((runner) => runner !== 'playwright') ?? 'playwright',
       command: commands.find(({ line }) => used[runners.find((runner) => runner !== 'playwright') ?? 'playwright'].test(line)),
       reruns,
@@ -211,7 +210,7 @@ export default {
   },
 
   steps({ mode, retrying, others, exec, uploadRef, runner, command }) {
-    const upload = (name, path) => block(`- uses: ${uploadRef}\n  if: \${{ !cancelled() }}\n  with:\n    name: ${name}\n    path: ${path}`, 'yaml');
+    const upload = (name, path) => block(`- uses: ${uploadRef}\n  if: \${{ !cancelled() }}\n  with:\n    name: ${name}\n    path: ${/^[\w./-]+$/.test(path) ? path : JSON.stringify(path)}`, 'yaml');
     const entry = '[{ "test": "<name as the summary shows it>", "owner": "<team or person>", "expires": "YYYY-MM-DD" }]';
     if (mode === 'reruns') {
       const flags = { jest: '--json --outputFile=test-results.json', vitest: '--reporter=default --reporter=json --outputFile.json=test-results.json', playwright: '--reporter=list,json' };
@@ -231,8 +230,8 @@ export default {
     const report = `${where}test-results/results.json`;
     return [
       `Keep the retries at ${code(`${config}:${line}`)}. Add the JSON reporter to the ${code('reporter')} list${reporterLine ? ` at ${code(`${config}:${reporterLine}`)}` : ' of the config'}: ${code("['json', { outputFile: 'test-results/results.json' }]")}. The path is relative to the config, and Playwright empties ${code('test-results')} before a run, so an old report cannot be read by mistake. Then add this step to job ${code(job)} in ${code(file)}, after the step that runs Playwright:\n${indent(upload('playwright-json', report))}${matrix ? '\n   This job uses a matrix, so add a matrix value to the name. Two jobs cannot upload the same name.' : ''}${others.length ? `\n   ${others.map((other) => code(other)).join(', ')} retries too. Do the same there, or leave it out if no pull request depends on it.` : ''}`,
-      `Copy ${example('flaky-report.mjs')} to ${code(`${where}flaky-report.mjs`)} and add a step after the upload: ${code(`node ${where}flaky-report.mjs ${where}flaky-quarantine.json ${report}`)}, with ${code('if: ${{ !cancelled() }}')}. It writes a job summary that lists every test with status ${code('flaky')}. Commit ${code(`${where}flaky-quarantine.json`)} with the content ${code('[]')}.`,
-      `After a few days of pull request runs, download the reports (${code('gh run download <run id> --name playwright-json')}) and count the flaky titles. Take the most frequent one and reproduce it:\n${indent(block(`${exec} playwright test <file> --config=${config} --repeat-each=30 --retries=0`, 'sh'))}\n   ${code('--retries=0')} shows each failure instead of retrying it.${stops ? ` ${code(config)} stops the run after the first failure when ${code('CI')} is set, so do not set ${code('CI')} for this command.` : ''}`,
+      `Copy ${example('flaky-report.mjs')} to ${code(`${where}flaky-report.mjs`)} and add a step after the upload: ${code(`node ${[`${where}flaky-report.mjs`, `${where}flaky-quarantine.json`, report].map(shell).join(' ')}`)}, with ${code('if: ${{ !cancelled() }}')}. It writes a job summary that lists every test with status ${code('flaky')}. Commit ${code(`${where}flaky-quarantine.json`)} with the content ${code('[]')}.`,
+      `After a few days of pull request runs, download the reports (${code('gh run download <run id> --name playwright-json')}) and count the flaky titles. Take the most frequent one and reproduce it:\n${indent(block(`${exec} playwright test <file> --config=${shell(config)} --repeat-each=30 --retries=0`, 'sh'))}\n   ${code('--retries=0')} shows each failure instead of retrying it.${stops ? ` ${code(config)} stops the run after the first failure when ${code('CI')} is set, so do not set ${code('CI')} for this command.` : ''}`,
       'Fix the cause. Do not add sleeps, longer timeouts or more retries.',
       `If it cannot be fixed now, add it to ${code(`${where}flaky-quarantine.json`)} with an owner and an expiry date, no more than 30 days away:\n${indent(block(entry, 'json'))}\n   The test still runs and its result still shows. The summary shows the owner next to it.`,
       `The step from step 2 exits with 1 when an entry has expired or has no owner, so CI fails on it. Do not make that step ${code('continue-on-error')}.`,
@@ -246,7 +245,7 @@ export default {
     }
     const { config, dir, testDir } = retrying;
     const spec = posix.join(dir, testDir, 'flaky-proof.spec.ts');
-    return `Add ${code(spec)}:\n${block("import { test, expect } from '@playwright/test';\n\ntest('flaky proof', ({}, testInfo) => {\n  expect(testInfo.retry).toBeGreaterThan(0);\n});", 'ts')}\nRun it with ${code(`CI=true npx playwright test ${posix.basename(spec)} --config=${config}`)}. Expected: it passes and the output says 1 flaky. Open a draft pull request. Expected: the job summary lists ${code(`${posix.relative(posix.join(dir, testDir), spec)} > flaky proof`)}. Add that name to the quarantine file with an expiry date in the past. Expected: the job is red. Then set a date in the future and add ${code('failOnFlakyTests: !!process.env.CI')} to the config. Expected: the job is red again, because the test passed only on a retry. Close the pull request without merging.`;
+    return `Add ${code(spec)}:\n${block("import { test, expect } from '@playwright/test';\n\ntest('flaky proof', ({}, testInfo) => {\n  expect(testInfo.retry).toBeGreaterThan(0);\n});", 'ts')}\nRun it with ${code(`CI=true npx playwright test ${posix.basename(spec)} --config=${shell(config)}`)}. Expected: it passes and the output says 1 flaky. Open a draft pull request. Expected: the job summary lists ${code(`${posix.relative(posix.join(dir, testDir), spec)} > flaky proof`)}. Add that name to the quarantine file with an expiry date in the past. Expected: the job is red. Then set a date in the future and add ${code('failOnFlakyTests: !!process.env.CI')} to the config. Expected: the job is red again, because the test passed only on a retry. Close the pull request without merging.`;
   },
 
   undo({ mode, retrying }) {

@@ -4,7 +4,7 @@ import { check, maxLines, pointsAt } from '../../examples/check-instructions.mjs
 import { instructionFile, otherCi } from '../audit.mjs';
 import { example } from '../examples.mjs';
 import { isOwn } from '../facts.mjs';
-import { code } from '../markdown.mjs';
+import { code, shell } from '../markdown.mjs';
 import { scriptsReachedBy } from '../workflow.mjs';
 
 // A command or script that names an instruction file and also checks something, or is named for checking them.
@@ -105,7 +105,7 @@ export default {
       return `Add a line with a backticked path that does not exist, such as ${code('`docs/not-here.md`')}, to the root instruction file and run ${command}. Expected: it fails and names that file and line. Remove the line.`;
     }
     const moved = `${sample.target}.moved`;
-    return `Rename a file that an instruction file mentions: ${code(`git mv ${sample.target} ${moved}`)}. Run ${command}. Expected: it fails and names ${code(`${sample.file}:${sample.line}`)} and ${code(sample.text)}. Then run ${code(`git mv ${moved} ${sample.target}`)} and ${command} again. Expected: it passes.`;
+    return `Rename a file that an instruction file mentions: ${code(`git mv ${shell(sample.target)} ${shell(moved)}`)}. Run ${command}. Expected: it fails and names ${code(`${sample.file}:${sample.line}`)} and ${code(sample.text)}. Then run ${code(`git mv ${shell(moved)} ${shell(sample.target)}`)} and ${command} again. Expected: it passes.`;
   },
 
   undo() {

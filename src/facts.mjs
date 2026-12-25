@@ -12,7 +12,8 @@ export const isOwn = (path) => !notOwn.test(path);
 
 const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
-const kinds = {
+// What a command or script checks. quiet-check reads scripts with the same patterns.
+export const kinds = {
   tests: /(?:^|[\s:/])(?:vitest|jest|mocha|ava|uvu|playwright test|cypress run|deno test|node (?:\S+ )*--test|tests?(?::[\w:-]+)?)(?=\s|$)/,
   types: /\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|type-?check|check[-:]types/,
   lint: /\blint(?::[\w-]+)?\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|stylelint|\bxo\b/,
@@ -139,7 +140,10 @@ function readWorkflows(source, scripts) {
     const value = values.get(path);
     const events = eventMap(value.on);
     const { paths: only, 'paths-ignore': ignored } = events.pull_request ?? {};
-    return { path, value, onPullRequest: 'pull_request' in events, filtered: Boolean(only || ignored), jobs: readJobs(value, scripts, values) };
+    const jobs = readJobs(value, scripts, values);
+    // Bots such as labelers run on pull_request_target too. One that runs checks, or calls other workflows of this repository, may be the pull request checks.
+    const targeted = 'pull_request_target' in events && (jobs.some(({ runs }) => runs.length) || Object.values(value.jobs ?? {}).some((job) => /^\.\/\.github\/workflows\//.test(job?.uses ?? '')));
+    return { path, value, onPullRequest: 'pull_request' in events, targeted, filtered: Boolean(only || ignored), jobs };
   });
 }
 
