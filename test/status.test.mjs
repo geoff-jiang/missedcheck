@@ -86,19 +86,26 @@ test('the next step: an area that meets the bar is eligible, and only a person m
   assert.match(formatStatus(status), /- `src`, person to proof: eligible\./);
 });
 
-test('the next step: the busiest area without a playbook that another area kept', (t) => {
-  const repo = pullRequestFixture(t, { test: 'npm test', lint: 'npm run lint' });
-  const adopted = [{ playbook: 'require-checks', area: 'quiet', provenBy: 'we saw it fail' }];
+test('a revert from before the last move does not ask for another one', (t) => {
+  const repo = fixture(t);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'checks' }] }) }, 40);
+  squash(repo, 'Code (#2)', { 'src/a.mjs': 'a\n' }, 30);
+  squash(repo, 'Revert "Code" (#3)', { 'src/a.mjs': 'b\n' }, 20);
+  squash(repo, 'Stricter (#4)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'proof' }] }) }, 10);
+  assert.equal(read(repo).next, null);
+});
+
+test('the next step: the busiest area without a playbook that is still in place in another', (t) => {
+  const repo = fixture(t);
+  const adopted = [{ playbook: 'show-your-work', area: 'quiet', provenBy: 'we saw it fail' }, { playbook: 'require-checks', area: 'idle', provenBy: 'x' }];
   squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'quiet', lane: 'person' }, { path: 'busy', lane: 'person' }, { path: 'idle', lane: 'person' }], adopted }) }, 60);
   squash(repo, 'Busy (#2)', { 'busy/a.mjs': 'a\n' }, 50);
   squash(repo, 'Busy again (#3)', { 'busy/b.mjs': 'b\n' }, 40);
   squash(repo, 'Quiet (#4)', { 'quiet/a.mjs': 'a\n' }, 30);
-  const status = read(repo, fakeGitHub({ required: { classic: ['test', 'lint'] } }));
-  assert.deepEqual(status.next, { kind: 'playbook', playbook: 'require-checks', path: 'busy', kept: ['quiet'] });
-  assert.match(formatStatus(status), /`require-checks` was kept in `quiet`\. `busy` is the busiest area without it: run `teralyst suggest --only require-checks`\./);
-  assert.match(formatStatus(status), /- `require-checks` in `quiet`, added \d{4}-\d\d-\d\d: its check was run again and does not apply\. Shown by the team: `we saw it fail`\./);
-  // Once it applies again, it is not one that was kept.
-  assert.equal(read(repo, fakeGitHub()).next, null);
+  const status = read(repo, fakeGitHub());
+  assert.deepEqual(status.next, { kind: 'playbook', playbook: 'show-your-work', path: 'busy', kept: ['quiet'] });
+  assert.match(formatStatus(status), /`show-your-work` was kept in `quiet`\. `busy` is the busiest area without it\./);
+  assert.match(formatStatus(status), /- `show-your-work` in `quiet`, added \d{4}-\d\d-\d\d: its check was run again and does not apply\. Shown by the team: `we saw it fail`\./);
 });
 
 test('the command prints the status, as text and as data, and reads only', (t) => {

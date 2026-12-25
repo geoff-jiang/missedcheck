@@ -7,17 +7,20 @@ import { code, plain } from './markdown.mjs';
 //   formatStatus(status)                        -> text for people, with everything from the repository and GitHub escaped
 // The numbers come from src/measures.mjs. Nothing here says that a playbook caused a change: it shows what happened, and what a person may decide.
 
+// Playbooks a team carries out one area at a time. The others cover the whole repository at once.
+const perArea = new Set(['show-your-work', 'no-new-any']);
 const stricter = { checks: 'proof', proof: 'person' };
 
-// One step only. A revert in an area suggests a stricter lane; then an area that meets the bar; then the busiest area without a playbook another area kept.
-function nextStep({ map, areas, adopted, eligibility: bars }) {
+// One step only. A revert in an area suggests a stricter lane; then an area that meets the bar; then the busiest area without a playbook that is still in place in another area after 30 days.
+function nextStep({ map, areas, moves, adopted, eligibility: bars }) {
   if (!map.rules || map.rules.missing || areas.missing) return null;
-  const reverted = areas.areas.filter(({ reverts, lane }) => reverts > 0 && stricter[lane]).sort((a, b) => b.reverts - a.reverts)[0];
+  // A revert from before the last move was already answered by that move.
+  const reverted = areas.areas.filter(({ path, lastRevert, lane }) => stricter[lane] && lastRevert > (moves.since?.[path] ?? 0)).sort((a, b) => b.reverts - a.reverts)[0];
   if (reverted) return { kind: 'stricter', path: reverted.path, from: reverted.lane, to: stricter[reverted.lane], reverts: reverted.reverts };
   const ready = areas.areas.find(({ path }) => bars.find?.((bar) => bar.path === path)?.eligible === true);
   if (ready) return { kind: 'eligible', path: ready.path, from: ready.lane, to: bars.find((bar) => bar.path === ready.path).to };
   const kept = new Map();
-  for (const { playbook, area, status } of adopted.entries ?? []) if (status !== 'applies-again') kept.set(playbook, [...(kept.get(playbook) ?? []), area]);
+  for (const { playbook, area, status } of adopted.entries ?? []) if (status === 'in-place' && perArea.has(playbook)) kept.set(playbook, [...(kept.get(playbook) ?? []), area]);
   for (const { path } of areas.areas) {
     const playbook = [...kept].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1)).find(([, owners]) => !owners.includes(path) && owners.length > 0)?.[0];
     if (playbook) return { kind: 'playbook', playbook, path, kept: kept.get(playbook) };
@@ -106,7 +109,7 @@ function formatEligibility(bars) {
 function sayNext(next) {
   if (next.kind === 'stricter') return `${count(next.reverts, 'revert')} in ${code(next.path)}, which is in the ${next.from} lane. Consider the ${next.to} lane.`;
   if (next.kind === 'eligible') return `${code(next.path)} meets the bar to move from ${next.from} to ${next.to}. Eligible does not mean safe, and only a person changes a lane.`;
-  return `${code(next.playbook)} was kept in ${next.kept.map(code).join(', ')}. ${code(next.path)} is the busiest area without it: run ${code(`teralyst suggest --only ${next.playbook}`)}.`;
+  return `${code(next.playbook)} was kept in ${next.kept.map(code).join(', ')}. ${code(next.path)} is the busiest area without it. ${code('teralyst start')} walks your agent through it.`;
 }
 
 const sections = ({ map, merged, areas, moves, suggestions: advice, adopted, approval, eligibility: bars, next }) => {

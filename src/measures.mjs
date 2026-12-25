@@ -13,7 +13,7 @@ import { playbooks } from './playbooks/index.mjs';
 // `options` are { now, limits, paths }. The first call for a `facts` decides now and limits, and every later call reuses what that one read.
 //   laneMap(facts)               -> { rules, enforced }   rules: { areas, sizeLimit, oneWayDoors, adopted } | null (no teralyst.json) | { missing }. enforced: teralyst/lane is a required check: true | false | { missing }
 //   mergedChanges(facts)         -> { lanes: { person | proof | checks | norules | unknown: { code, docs } }, total, direct, since, stopped }   by the rules just before each merge
-//   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, reverts, reworked }], outside, unread, stopped }
+//   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, reverts, lastRevert, reworked }], outside, unread, stopped }
 //                                   Busiest first. `paths` are the folders to rank. Without them: the areas of teralyst.json, or folders worked out from the history when it has none.
 //   laneMoves(facts)             -> { moves: [{ path, from, to, direction, at, sha }], since: { path: ms }, addedAt: { 'playbook area': ms } }
 //   suggestions(facts)           -> { accepted, declined, open }   of the issues Teralyst opened
@@ -305,7 +305,10 @@ export function areaStats(facts, options) {
       const area = stats.get(path);
       if (isMerged(commit)) area[commit.docs ? 'docs' : 'merged'] += 1;
       if (commit.fix) area.fixes += 1;
-      if (commit.revert) area.reverts += 1;
+      if (commit.revert) {
+        area.reverts += 1;
+        area.lastRevert = Math.max(area.lastRevert ?? 0, commit.date);
+      }
       if (rework.read?.get(commit.sha)?.some((file) => file.reworked > 0 && [file.path, file.was].some((name) => name && areaOf(name, areas)?.path === path))) area.reworked += 1;
     }
   }
