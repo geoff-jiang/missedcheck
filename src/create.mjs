@@ -1,25 +1,9 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { audit, isBerry, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { checksQuery, outsideChecks } from './github.mjs';
 import { openGitHub } from './history.mjs';
 import { isCheck } from './hook.mjs';
 import { neverPasses, scriptsReachedBy } from './workflow.mjs';
-
-
-const checksQuery = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    pullRequests(last: 15, states: MERGED) { nodes { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-      ... on StatusContext { context }
-      ... on CheckRun { name checkSuite { app { name } workflowRun { id } } }
-    } } } } } } } }
-  }
-}`;
-
-// Checks on merged pull requests that no workflow file explains, such as CircleCI.
-export function outsideChecks(pullRequests) {
-  const checks = pullRequests.flatMap(({ commits }) => commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []);
-  return [...new Set(checks.filter(({ checkSuite }) => !checkSuite?.workflowRun)
-    .map(({ context, name, checkSuite }) => context ?? `${checkSuite?.app?.name ?? 'unknown app'}: ${name}`))].sort();
-}
 
 function requireNoOtherTests(root) {
   const confirm = 'If nothing else tests pull requests, add --no-other-tests.';

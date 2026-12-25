@@ -9,7 +9,8 @@ const unreadRunner = /^(?:(?:pnpm|yarn|npx|bunx)\s+)?(?:just|make|task|mise|turb
 const scriptRunner = /^(?:\w+=\S+\s+)*(?:\.\.?\/|(?:node|npm|pnpm|yarn|bun|npx|bunx|nub|deno|bash|sh)\s)/;
 // npm's placeholder, or a runner that waits for edits.
 export const neverPasses = /no test specified|--watch(?:All)?(?!\S*=false)\b|\b(?:vitest|jest) watch\b/;
-const sensitiveStep = /publish|deploy|release/i;
+// Logging in to a container registry is how a workflow that pushes images starts.
+const sensitiveStep = /publish|deploy|release|docker(?:\/login-action| login| push)/i;
 
 export const isTestScript = (name) => /^test(?:$|[:-])/.test(name) && !/watch|debug|ui$/.test(name);
 
@@ -67,7 +68,7 @@ export function expandMatrix(run, matrix) {
   }).join('\n');
 }
 
-function runsOnEveryBranch(events) {
+export function runsOnEveryBranch(events) {
   const { branches, tags, 'tags-ignore': tagsIgnore, ...filters } = events.push ?? {};
   return 'push' in events && !Object.keys(filters).length
     && (branches ? asList(branches).includes('**') && !branches.some((name) => name.startsWith('!')) : !tags && !tagsIgnore);

@@ -148,3 +148,19 @@ export function readTestTimes(rest, { owner, name }, wanted) {
     return seconds.length ? [{ path, runs: seconds.length, median: seconds[Math.floor(seconds.length / 2)] }] : [];
   });
 }
+
+export const checksQuery = `query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(last: 15, states: MERGED) { nodes { commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      ... on StatusContext { context }
+      ... on CheckRun { name checkSuite { app { name } workflowRun { id } } }
+    } } } } } } } }
+  }
+}`;
+
+// Checks on merged pull requests that no workflow file explains, such as CircleCI.
+export function outsideChecks(pullRequests) {
+  const checks = pullRequests.flatMap(({ commits }) => commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []);
+  return [...new Set(checks.filter(({ checkSuite }) => !checkSuite?.workflowRun)
+    .map(({ context, name, checkSuite }) => context ?? `${checkSuite?.app?.name ?? 'unknown app'}: ${name}`))].sort();
+}

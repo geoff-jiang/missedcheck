@@ -5,9 +5,9 @@ import { currentRules } from './lanes.mjs';
 import { areaStats, docsFile, folders, laneMap } from './measures.mjs';
 import { doorPaths } from './playbooks/guard-one-way-doors.mjs';
 import { playbooks } from './playbooks/index.mjs';
+import { testedBy, testScript } from './playbooks/tests-on-pull-requests.mjs';
 import { perArea } from './status.mjs';
 import { choose } from './suggest.mjs';
-import { isTestScript, neverPasses } from './workflow.mjs';
 
 // `teralyst start`: a guide for the developer's own coding agent, made from what this repository shows. It only reads.
 //   readStart(directory, { ref, github, now }) -> data for the guide: the map, the basics, the candidate areas, and what every playbook's check said
@@ -18,15 +18,15 @@ const testPath = /(?:^|\/)(?:__tests__|tests?|test-d|e2e|specs?)\/|[._-](?:test|
 const inside = (path, base) => path === base || path.startsWith(`${base}/`);
 
 function readBasics(facts) {
-  const { manifest, workflows } = facts;
+  const { manifest } = facts;
   if (manifest.missing) return { missing: manifest.missing };
   const scripts = manifest.scripts ?? {};
   const runs = (kind) => Object.entries(scripts).some(([name, text]) => kinds[kind].test(name) || kinds[kind].test(text));
   const typescript = facts.source.files.some((path) => /(?<!\.d)\.(?:[cm]?ts|tsx)$/.test(path) && isOwn(path) && !testPath.test(path));
   return {
-    tests: Object.entries(scripts).some(([name, text]) => isTestScript(name) && !neverPasses.test(text)),
+    tests: testScript(scripts) !== undefined,
     types: typescript ? runs('types') : undefined,
-    onPullRequests: workflows.missing ? { missing: workflows.missing } : workflows.some(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ runs: ran }) => ran.includes('tests'))),
+    onPullRequests: testedBy(facts),
     otherCi: facts.source.files.some((path) => otherCi.test(path)),
   };
 }
@@ -107,12 +107,12 @@ function basicsSection({ basics }) {
   const lines = [];
   if (!basics.tests) lines.push('- This repository has no test script that runs once and exits. Tell the developer, recommend adding a first test, and stop until they agree. Everything below needs checks that run.');
   if (basics.types === false) lines.push('- It has TypeScript but no type check. Recommend adding `tsc --noEmit` as a script, in a pull request of its own.');
-  if (basics.tests && basics.onPullRequests?.missing) lines.push(`- Unknown whether pull requests run the tests: ${plain(basics.onPullRequests.missing)}. Read the workflows.`);
-  else if (basics.tests && !basics.onPullRequests) {
+  if (basics.tests && basics.onPullRequests.unknown) lines.push(`- Unknown: ${basics.onPullRequests.unknown}. Read the workflows.`);
+  else if (basics.tests && !basics.onPullRequests.tested) {
     lines.push(basics.otherCi ? '- Another CI system exists. Check whether it runs the tests on pull requests, and say so before you go on.'
       : `- No pull request runs the tests. Do this before everything else, in one pull request: \`teralyst patch | git apply\` adds pull_request to a test workflow that exists, and \`teralyst patch --create | git apply\` writes one. Exit code 2 means it needs a decision: read its message.`);
   }
-  return lines.length ? lines : ['The tests run on pull requests. Nothing to do first.'];
+  return lines.length ? lines : [`${basics.onPullRequests.tested}. Nothing to do first.`];
 }
 
 // A pull request counts as a fix by its title. "No fixes" would be wrong when the branches it merged hold some.
@@ -129,7 +129,7 @@ function areaSection({ candidates }) {
   if (!rows.length) return ['No folder qualifies: each one that changed lately is already an area, a one-way door, or holds only tests, documents or copies. Ask the developer to name one.'];
   const show = rows.slice(0, 5).map((area) => `- ${code(area.path)}: ${count(area.merged, 'merged change')}, ${fixesOf(area, ' within 14 days')}, ${count(area.lines, 'line')}, ${area.tests ? 'tests of its own' : 'no tests of its own'}`);
   const why = `${count(recommended.merged, 'merged change')} lately, ${fixesOf(recommended)}, ${recommended.tests ? 'with tests of its own' : 'but without tests of its own, so ask where its tests live'}`;
-  return ['The folders that changed in the last 90 days, busiest first, with the numbers `teralyst status` uses:', ...show, '', `I recommend ${code(recommended.path)}: it changes often, so lessons come quickly (${why}).`];
+  return ['The folders that changed in the last 90 days, busiest first, with the numbers `teralyst status` uses:', ...show, '', `I recommend ${code(recommended.path)}: ${recommended.merged < 3 ? 'little changed lately, so this is a weak guess' : 'it changes often, so lessons come quickly'} (${why}).`];
 }
 
 function questions({ candidates, playbooks: found, rules }) {

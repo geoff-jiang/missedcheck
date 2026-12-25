@@ -133,7 +133,7 @@ const notOffered = 'Upgrade to GitHub Pro or make this repository public to enab
 
 // Answers the way GitHub does, for facts({ github }). Every call is kept in `requests`.
 // required: { classic: ['name'], rules: ['name'], from: { ruleset_id, ruleset_source, ruleset_source_type } }, or 'refused', or 'not offered' (private repository, free plan).
-// pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, createdAt, reviewNodes: [{ state, submittedAt, author }], ... }]
+// pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, createdAt, reviewNodes: [{ state, submittedAt, author }], outside: ['a check from outside GitHub Actions'], ... }]
 // issues: [{ playbook, key, state: 'open' | 'closed', reason: 'completed' | 'not_planned' }], the ones Teralyst opened. artifacts: [{ name, expired, size_in_bytes, expires_at }].
 // rulesets: [{ id, name }], and label: whether the `teralyst` label exists.
 export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], issues = [], artifacts = [], rulesets = [], label = false } = {}) {
@@ -142,7 +142,7 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], 
     title: 'A change', body: '', updatedAt: pr.mergedAt, ...pr,
     author: { login: pr.author ?? 'someone', __typename: pr.bot ? 'Bot' : 'User' }, mergedBy: { login: pr.mergedBy ?? 'maintainer' },
     reviews: { nodes: pr.reviewNodes ?? (pr.reviewers ?? []).map((login) => ({ author: { login } })) },
-    commits: { nodes: [{ commit: { statusCheckRollup: pr.checks ? { state: pr.checks } : null } }] },
+    commits: { nodes: [{ commit: { statusCheckRollup: pr.checks ? { state: pr.checks, contexts: { nodes: (pr.outside ?? []).map((context) => ({ context })) } } : null } }] },
     files: { totalCount: pr.filesTotal ?? (pr.files ?? []).length, nodes: pr.files ?? [] },
   });
   return {

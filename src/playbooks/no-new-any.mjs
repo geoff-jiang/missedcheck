@@ -3,7 +3,7 @@ import { parseConfig, strictness } from '../../examples/strict-packages-check.mj
 import { isTestFile } from '../../examples/weakened-checks.mjs';
 import { example } from '../examples.mjs';
 import { isBerry } from '../audit.mjs';
-import { firstMissing, isOwn, kinds } from '../facts.mjs';
+import { firstMissing, isOwn, kinds, unseen } from '../facts.mjs';
 import { block, code, indent, shell } from '../markdown.mjs';
 
 const minimumHits = 50;
@@ -190,7 +190,7 @@ export default {
     if (firstMissing(workflows)) return { unknown: `no type check can be looked for: ${firstMissing(workflows)}` };
     const jobs = workflows.filter(({ onPullRequest }) => onPullRequest).flatMap(({ jobs: each }) => each);
     if (!jobs.some(({ runs }) => runs.includes('types'))) {
-      const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...workflows.filter(({ targeted }) => targeted).map(({ path }) => `${code(path)} runs on ${code('pull_request_target')}, which this tool does not read`), ...jobs.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
+      const blind = unseen(workflows);
       if (blind.length) return { unknown: `no job that runs the type check on pull requests was found, and part of the workflows cannot be read: ${blind[0]}` };
       return { applies: false, because: 'no job runs a type check on pull requests, so a type error that a stricter setting finds would not stop anything. Add that check first (`require-checks` describes how to require it)' };
     }

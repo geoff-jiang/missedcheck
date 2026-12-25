@@ -18,6 +18,7 @@ import safeMigrations from './safe-migrations.mjs';
 import showYourWork from './show-your-work.mjs';
 import smallerPrs from './smaller-prs.mjs';
 import stopHiddenFlakes from './stop-hidden-flakes.mjs';
+import testsOnPullRequests from './tests-on-pull-requests.mjs';
 
 // Every playbook default-exports this shape. `facts` is what readFacts returns in src/facts.mjs.
 //   name, title, cost  what to call it, and what it takes and risks
@@ -30,4 +31,4 @@ import stopHiddenFlakes from './stop-hidden-flakes.mjs';
 // Text from the repository or GitHub goes through code() or plain() from src/markdown.mjs before it is printed.
 // In the order they are suggested.
 /** @type {{ name: string, title: string, cost: string, after: string[], detect: (facts: any) => any, steps: (fill: any) => string[], proof: (fill: any) => string, undo: (fill: any) => string }[]} */
-export const playbooks = [requireChecks, lintAndTypes, checkInstructions, guardOneWayDoors, stopHiddenFlakes, protectTheTests, fixNeedsFailingTest, freezeOldProblems, banPattern, reviewRules, quietCheck, runOneTest, oneCommandSetup, showYourWork, boundaries, safeMigrations, dependencyWait, checkBeforeFinishing, noNewAny, smallerPrs];
+export const playbooks = [testsOnPullRequests, requireChecks, lintAndTypes, checkInstructions, guardOneWayDoors, stopHiddenFlakes, protectTheTests, fixNeedsFailingTest, freezeOldProblems, banPattern, reviewRules, quietCheck, runOneTest, oneCommandSetup, showYourWork, boundaries, safeMigrations, dependencyWait, checkBeforeFinishing, noNewAny, smallerPrs];

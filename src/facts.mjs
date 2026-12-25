@@ -3,13 +3,13 @@ import { posix } from 'node:path';
 import { parse } from 'yaml';
 import { isCode, isTestFile, silencersAdded, sourceStays } from '../examples/weakened-checks.mjs';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
-import { connect, readOwnerReview, readPullRequests, readRequired, readReruns, readTestTimes } from './github.mjs';
+import { checksQuery, connect, outsideChecks, readOwnerReview, readPullRequests, readRequired, readReruns, readTestTimes } from './github.mjs';
 import { readReviewComments } from './history.mjs';
 import { code, plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
-// Vendored, generated, example, fixture and template files are copies and output, not the team's own work.
-const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
+// Vendored, generated, example, demo, fixture and template files are copies and output, not the team's own work.
+const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|demos?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 export const isOwn = (path) => !notOwn.test(path);
 
 // A script that a playbook asks a team to copy. A copy counts as in use only when a workflow, a package script or another script names it.
@@ -30,6 +30,13 @@ export const kinds = {
   lint: /\blint(?::[\w-]+)?\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|stylelint|\bxo\b/,
 };
 const installing = /\b(?:install|add)\b|\bnpm ci\b/;
+// Commands that prepare a job, look at something or report, and so check nothing themselves. `if`, `VAR=x` and the like can come before one.
+const preparing = new RegExp(`^(?:(?:if|elif|then|else|do|while|until|!|sudo|time|\\w+=\\S*)\\s+)*(?:$|[-[(){}:]|\\w+=(?:\\S*$|["'$])|(?:${[
+  'if|then|else|do|fi|done|for|case|esac|exit|true|false|test|set|unset|export|read|sleep|echo|printf|cat|cd|ls|pwd|mkdir|rm|cp|mv|ln|touch|chmod|chown|date|command|which|find|grep|sed|awk|jq|sort|head|tail|tee|cut|tr|wc|diff|curl|wget|tar|zip|unzip|sha256sum|systemctl|sysctl',
+  'git|gh|corepack|nvm|rustup|pip3?|apt|apt-get|brew|(?:npm|pnpm|yarn|bun)\\s+(?:i|audit|cache|config|set|get|pack|publish|version|view|list|ls|dedupe|fetch|store)|yarn(?:\\s+--?\\S+)*\\s*$|\\w+\\s+(?:-v|--version)',
+].join('|')})(?=\\s|$))`);
+// An action may check something when its name says so. shortcut: an action with another name is taken to check nothing, read its action.yml when one is missed.
+const checkingAction = /\b(?:tests?|(?!commitlint)\w*lint(?:er)?|typecheck|cypress|playwright|pre-commit|jest|vitest|pytest|mypy|pyright|ruff|tox|nox)\b/i;
 
 const lazy = (compute) => {
   let result;
@@ -111,29 +118,56 @@ function readPackages(source, manifest) {
   })];
 }
 
+const prepares = (command) => installing.test(command) || command.split('|').every((part) => preparing.test(part.trim()));
+
 function runsOf(command, scripts) {
-  if (installing.test(command)) return [];
+  if (prepares(command)) return [];
   const reached = [...scriptsReachedBy(command, scripts)];
   const text = [command, ...reached.flatMap((name) => [name, scripts[name]])];
   const found = Object.entries(kinds).filter(([, pattern]) => text.some((part) => pattern.test(part))).map(([kind]) => kind);
   return !found.includes('tests') && runsTests(command, scripts) ? ['tests', ...found] : found;
 }
 
+// The steps of a job, with those of the composite actions of this repository in place of the steps that use them.
+function stepsOf(steps, actions, depth = 0) {
+  return (Array.isArray(steps) ? steps : []).flatMap((step) => {
+    const action = /^\.\.?\//.test(step?.uses ?? '') && depth < 5 ? actions.get(posix.normalize(step.uses).replace(/\/$/, '')) : undefined;
+    return action ? stepsOf(action, actions, depth + 1) : [step];
+  });
+}
+
+// What a job runs that nobody here knows, so that "it runs no tests" cannot be said. A script of package.json is known by its name and its text.
+function unsureOf(steps, commands, scripts) {
+  const strange = commands.filter((each) => !prepares(each) && !runsOf(each, scripts).length && !scriptsReachedBy(each, scripts).size);
+  // Lines are split without a shell parser, so some are the rest of a string. One that starts like a command says more.
+  const command = strange.find((each) => /^[\w./]/.test(each)) ?? strange[0];
+  const action = steps.map((step) => String(step?.uses ?? '').split('@')[0]).find((uses) => /^\.\.?\//.test(uses) || checkingAction.test(uses));
+  const found = command ? `runs ${code(command.length > 60 ? `${command.slice(0, 60)}…` : command)}` : action && `uses the action ${code(action)}`;
+  return found && `it ${found}, which this tool does not know`;
+}
+
+// Why a pull request may run a check that was not seen here. "No job runs the tests" can be said only when this is empty.
+export const unseen = (workflows) => [
+  ...workflows.filter(({ missing }) => missing).map(({ missing }) => missing),
+  ...workflows.filter(({ targeted }) => targeted).map(({ path }) => `${code(path)} runs on ${code('pull_request_target')}, which this tool does not read`),
+  ...workflows.filter(({ onPullRequest }) => onPullRequest).flatMap(({ jobs }) => jobs).filter(({ unreadable, unsure }) => unreadable ?? unsure).map(({ name, unreadable, unsure }) => `${code(name)}: ${unreadable ?? unsure}`),
+];
+
 // A job as GitHub shows it. A call to a workflow in this repository becomes that workflow's jobs, named "caller / job".
-function readJobs(value, scripts, workflows, trail = []) {
+function readJobs(value, scripts, workflows, actions, trail = []) {
   return Object.entries(value?.jobs ?? {}).flatMap(([id, job]) => {
     const name = typeof job?.name === 'string' ? job.name : id;
     const needs = [job?.needs ?? []].flat();
     const base = { id, top: id, name, needs, matrix: Boolean(job?.strategy?.matrix), conditional: job?.if !== undefined, condition: String(job?.if ?? ''), commands: [], runs: [] };
     if (typeof job?.uses !== 'string') {
-      const steps = Array.isArray(job?.steps) ? job.steps : [];
+      const steps = stepsOf(job?.steps, actions);
       const commands = steps.flatMap((step) => (typeof step?.run === 'string' ? expandMatrix(step.run, job.strategy?.matrix).replace(/\\\r?\n/g, ' ').split(/\n|&&|\|\||;/) : []))
         .map((command) => command.trim()).filter((command) => command && !command.startsWith('#'));
-      return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))] }];
+      return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))], unsure: unsureOf(steps, commands, scripts) }];
     }
     const path = /^\.\/(\.github\/workflows\/[^/@]+\.ya?ml)$/.exec(job.uses)?.[1];
     if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${code(job.uses)}, which this tool cannot read` }];
-    return readJobs(workflows.get(path), scripts, workflows, [...trail, path]).map((called) => ({
+    return readJobs(workflows.get(path), scripts, workflows, actions, [...trail, path]).map((called) => ({
       ...called, id: `${id}/${called.id}`, top: id, name: `${name} / ${called.name}`, needs: [...needs, ...called.needs.map((need) => `${id}/${need}`)],
       matrix: called.matrix || base.matrix, conditional: called.conditional || base.conditional,
     }));
@@ -172,12 +206,19 @@ function readWorkflows(source, scripts) {
       broken.set(path, 'the YAML could not be parsed');
     }
   }
+  const actions = new Map();
+  for (const [path, text] of readAll(source, source.files.filter((file) => /(?:^|\/)action\.ya?ml$/.test(file)))) {
+    try {
+      const steps = parse(text)?.runs?.steps;
+      if (steps) actions.set(posix.dirname(path), steps);
+    } catch { /* an action that cannot be parsed stays a step this tool does not know */ }
+  }
   return paths.map((path) => {
     if (broken.has(path)) return { path, missing: `${code(path)}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
     const value = values.get(path);
     const events = eventMap(value.on);
     const { paths: only, 'paths-ignore': ignored } = events.pull_request ?? {};
-    const jobs = readJobs(value, scripts, values);
+    const jobs = readJobs(value, scripts, values, actions);
     // Bots such as labelers run on pull_request_target too. One that runs checks, or calls other workflows of this repository, may be the pull request checks.
     const targeted = 'pull_request_target' in events && (jobs.some(({ runs }) => runs.length) || Object.values(value.jobs ?? {}).some((job) => /^\.\/\.github\/workflows\//.test(job?.uses ?? '')));
     return { path, value, ...pullRequestTrigger(events), targeted, filtered: Boolean(only || ignored), jobs };
@@ -275,6 +316,11 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
       if (workflows().missing) return workflows();
       const wanted = workflows().filter(({ onPullRequest, value }) => onPullRequest && value).map(({ path, value }) => ({ path, steps: testStepNames(value, manifest().scripts ?? {}) })).filter(({ steps }) => steps.length);
       return readTestTimes(connection.rest, connection, wanted);
+    }),
+    // Checks on the newest merged pull requests that come from outside GitHub Actions: { names, of: pull requests looked at }.
+    outsideChecks: needGitHub((connection) => {
+      const { nodes } = connection.graphql(checksQuery).pullRequests;
+      return { names: outsideChecks(nodes), of: nodes.length };
     }),
     reviewComments: needGitHub((connection) => readReviewComments(connection.graphql)),
     ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),

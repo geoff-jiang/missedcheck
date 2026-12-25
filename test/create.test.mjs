@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { audit } from '../src/audit.mjs';
-import { missingBuild, outsideChecks, publishesWorkflows, testWorkflow } from '../src/create.mjs';
+import { missingBuild, publishesWorkflows, testWorkflow } from '../src/create.mjs';
+import { outsideChecks } from '../src/github.mjs';
 import { cli, fixture, git, run, workflow, write } from './helpers.mjs';
 
 const source = (files) => ({ files: Object.keys(files), read: (path) => files[path] });

@@ -75,6 +75,7 @@ test('tests are found however a workflow calls them', () => {
 
 test('release workflows and default pull request types raise no question', () => {
   assert.equal(status({ top: 'permissions: write-all', run: 'npm test && npm publish' }), 'unsupported');
+  assert.equal(status({ top: 'permissions: write-all', run: 'npm test && docker push acme/app' }), 'unsupported', 'pushing an image is a release');
   const typed = inspectWorkflow(workflow({ on: '{ pull_request: { types: [opened, synchronize] } }' }), scripts);
   assert.deepEqual(typed.reasons, []);
   assert.equal(typed.uncertain, false);
