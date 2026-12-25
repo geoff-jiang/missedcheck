@@ -3,6 +3,7 @@
 #   scripts/setup          set everything up
 #   scripts/setup doctor   only check, and print the fix for each problem
 # Change the lines marked EDIT. Output names variables and never prints their values.
+# The first run installs and can take minutes. Running doctor is quick.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,6 +13,7 @@ COMPOSE=(docker compose -f docker-compose.yml)      # EDIT the compose file
 SERVICES=(postgres)                                 # EDIT the services to start, as named in the compose file
 DATABASE_URL_NAME=DATABASE_URL                      # EDIT the variable that holds the database address
 install() { npm ci; }                               # EDIT
+check_app_env() { true; }                           # EDIT: run the app's own environment check, which names every missing variable
 migrate() { npm run db:migrate; }                   # EDIT
 seed() { npm run db:seed; }                         # EDIT: it must be safe to run twice, and use invented data only
 
@@ -76,6 +78,7 @@ check_tools
 check_env
 [ "$problems" -eq 0 ] || exit 1
 install
+check_app_env
 "${COMPOSE[@]}" up -d --wait "${SERVICES[@]}"
 require_local_database
 migrate

@@ -100,11 +100,12 @@ test('the steps name the scripts, the package manager and the seed that were fou
   assert.equal(outcome.key, 'compose+database+env-example');
   assert.equal(outcome.why.length, 4);
   const steps = oneCommandSetup.steps(outcome.fill);
-  assert.match(steps[0], /`Node >=22`, `pnpm@10\.1\.0`/);
+  assert.match(steps[0], /`node >=22`, `pnpm@10\.1\.0`/);
   assert.match(steps[1], /`pnpm install --frozen-lockfile`/);
   assert.match(steps[1], /migrates with `pnpm run db:deploy`/);
-  assert.match(steps[2], /`zod` is already installed.*the 12 variables in `\.env\.example`/);
+  assert.match(steps[2], /write it with `zod`, which is already installed.*the 12 variables in `\.env\.example`/);
   assert.match(steps[3], /Seeds exist: `pnpm run db:seed`/);
+  assert.match(steps[5], /scripts\/setup doctor >\/dev\/null 2>&1 \|\| /);
   assert.match(steps[6], /pnpm run dev > app\.log/);
   assert.match(steps[6], /uses: actions\/checkout@v4/);
   assert.match(oneCommandSetup.undo(outcome.fill), /`docker compose -f docker-compose\.yml down`/);
