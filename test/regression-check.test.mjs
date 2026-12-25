@@ -156,6 +156,12 @@ test('a test that times out without the fix is could-not-check, and so is a run 
   clean(hanging);
 });
 
+test('a helper under tests/ stays as the fix has it, so the test can still use it', (t) => {
+  const helper = asserts("import { five } from './tests/helper.mjs';\ntest('adds', () => assert.equal(add(2, 3), five));");
+  const result = check(fixRepo(t, { 'lib.test.mjs': helper, 'tests/helper.mjs': 'export const five = 5;\n' }));
+  assert.equal(result.status, 0, result.stdout);
+});
+
 test('data left by the first run that fails the second run is could-not-check, not a proof', (t) => {
   const repo = fixRepo(t, { 'lib.test.mjs': asserts(`import { existsSync, writeFileSync } from 'node:fs';
 test('adds', () => {

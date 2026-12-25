@@ -21,7 +21,7 @@ const done = (code, text) => {
 // A crash of this script must never look like "not proven", which is exit 1.
 process.on("uncaughtException", (error) => done(2, `the check itself failed: ${error.message.split("\n")[0]}`));
 const isTest = (f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
-const isTestSupport = (f) => /(^|\/)(__mocks__|__tests__|__snapshots__|fixtures|test)\//.test(f);
+const isTestSupport = (f) => /(^|\/)(__mocks__|__tests__|__snapshots__|fixtures|tests?|e2e)\//.test(f);
 const isSource = (f) => /\.[cm]?[jt]sx?$/.test(f) && !isTest(f) && !isTestSupport(f) && !/(^|\/)migrations\//.test(f);
 
 // Written next to the reports. node --test has no JSON report, so this one writes the shape Vitest and Jest write.
