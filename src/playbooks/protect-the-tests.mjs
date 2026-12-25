@@ -1,4 +1,4 @@
-import { firstMissing, isOwn, kinds } from '../facts.mjs';
+import { copiedScript, firstMissing, isOwn, kinds } from '../facts.mjs';
 import { isTestFile } from '../../examples/weakened-checks.mjs';
 import { example } from '../examples.mjs';
 import { block, code, indent, shell } from '../markdown.mjs';
@@ -66,8 +66,13 @@ export default {
     const workflowsRead = Array.isArray(facts.workflows) && !facts.workflows.some(({ missing }) => missing);
     const workflows = workflowsRead ? facts.workflows : [];
 
-    const here = files.find((path) => isOwn(path) && (path === scriptFile || path.endsWith(`/${scriptFile}`)));
-    if (here) return { applies: false, because: `${code(here)} is already in the repository` };
+    let copy;
+    try {
+      copy = copiedScript(facts.source, scriptFile);
+    } catch {
+      return { unknown: `the repository could not be searched for what runs ${code(scriptFile)}` };
+    }
+    if (copy?.usedBy) return { applies: false, because: `${code(copy.path)} is already in the repository, and ${code(copy.usedBy)} uses it` };
 
     const checking = [...runners(packages, workflows)].some((text) => kinds.tests.test(text) || kinds.lint.test(text));
     if (!checking) {
@@ -98,11 +103,12 @@ export default {
       why: [
         `${found.length} of ${total} commits in the last 90 days add a skip or a silence (${examples.join('; ')}${found.length > 3 ? '; more' : ''}), or delete a test while the code it tests stays.`,
         'This counts how often it happens, not whether anyone cheated: a refactor and an honest fix look the same. The reasoning is that when the test is the target, changing the test is the shortest way to green. How often agents do this in real repositories is not known.',
+        ...(copy ? [`${code(copy.path)} is in the repository, but no workflow or script that was found runs it.`] : []),
       ],
       key: 'weakened-checks',
       fill: {
         manager,
-        script: `${folder}/${scriptFile}`,
+        script: copy?.path ?? `${folder}/${scriptFile}`,
         test: files.find((path) => isOwn(path) && isTestFile(path) && /[._-](?:test|spec)\.[cm]?[jt]sx?$/.test(path)),
         markers: markerFor(packages),
         instructions: ['AGENTS.md', 'CLAUDE.md'].find((path) => files.includes(path)) ?? 'AGENTS.md',

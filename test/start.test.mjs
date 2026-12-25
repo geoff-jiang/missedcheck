@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatStart, readStart } from '../src/start.mjs';
-import { base, cli, commitAll, fakeGitHub, fixture, git, pullRequestFixture, squash, write } from './helpers.mjs';
+import { base, cli, commitAll, fakeGitHub, fixture, git, mergeBranch, pullRequestFixture, squash, write } from './helpers.mjs';
 
 const json = (value) => JSON.stringify(value);
 const guide = (repo, github = fakeGitHub({ required: { classic: ['test'] } })) => formatStart(readStart(repo, { github, now: base }));
@@ -79,6 +79,32 @@ test('a monorepo ranks its packages, not its top folder', (t) => {
   squash(repo, 'Api (#2)', { 'packages/api/route.ts': 'b\n' }, 30);
   const text = section(guide(repo), 'Choose one area');
   assert.match(text, /- `packages\/api`: 2 merged changes[\s\S]*- `packages\/ui`: 1 merged change/);
+});
+
+test('fix commits inside a merged branch are said, and never as "no fixes"', (t) => {
+  const repo = healthy(t);
+  mergeBranch(repo, 4, 'Add the export', [
+    { message: 'Add the export', files: { 'apps/web/page.ts': 'd\n' } },
+    { message: 'Fix the export', files: { 'apps/web/page.ts': 'e\n' } },
+    { message: 'Prefix the names', files: { 'apps/web/page.ts': 'f\n' } },
+    { message: 'Fix the tool', files: { 'tools/run.mjs': 'b\n' } },
+  ], 10);
+  const text = section(guide(repo), 'Choose one area');
+  assert.match(text, /- `apps\/web`: 4 merged changes, none titled a fix, but 1 fix commit inside merged branches, /);
+  assert.match(text, /I recommend `apps\/web`.*none titled a fix, but 1 fix commit inside/);
+  // A squashed fix is counted once, as before.
+  squash(repo, 'Fix the page (#5)', { 'apps/web/page.ts': 'g\n' }, 5);
+  assert.match(section(guide(repo), 'Choose one area'), /- `apps\/web`: 5 merged changes, 1 of 1 fix reworked within 14 days, and 1 fix commit inside merged branches, /);
+  assert.match(section(guide(healthy(t)), 'Choose one area'), /- `apps\/web`: 3 merged changes, no fixes, /);
+});
+
+test('the numbers of a folder include the folders inside it', (t) => {
+  const repo = pullRequestFixture(t);
+  squash(repo, 'Both (#1)', { 'src/index.ts': 'a\n', 'src/api/route.ts': 'a\nb\n' }, 40);
+  squash(repo, 'Fix the route (#2)', { 'src/api/route.ts': 'a\nc\n' }, 30);
+  const text = section(guide(repo), 'Choose one area');
+  assert.match(text, /- `src`: 2 merged changes, 1 of 1 fix reworked within 14 days, 5 lines, /);
+  assert.doesNotMatch(text, /- `src\/api`/);
 });
 
 test('a repository with areas skips them, keeps what it has, and says which per-area playbooks are in place', (t) => {

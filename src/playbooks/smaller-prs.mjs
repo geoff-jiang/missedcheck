@@ -1,4 +1,4 @@
-import { firstMissing } from '../facts.mjs';
+import { copiedScript, firstMissing } from '../facts.mjs';
 import { example } from '../examples.mjs';
 import { block, code, indent, shell } from '../markdown.mjs';
 import { changedLines, defaultSizeLimit } from '../lanes.mjs';
@@ -25,11 +25,16 @@ function sized(pullRequests, limit) {
   });
 }
 
-// Whether the repository already has a limit: one set in teralyst.json, one of the checks above, or the script this playbook ships.
+// Whether the repository already has a limit: one set in teralyst.json, one of the checks above, or the script this playbook ships when something runs it.
 function existing(facts) {
   const { files, read } = facts.source;
-  const own = files.find((path) => path === scriptFile || path.endsWith(`/${scriptFile}`));
-  if (own) return { because: `${code(own)} is already in the repository` };
+  let copy;
+  try {
+    copy = copiedScript(facts.source, scriptFile);
+  } catch {
+    return { unknown: `the repository could not be searched for what runs ${code(scriptFile)}` };
+  }
+  if (copy?.usedBy) return { because: `${code(copy.path)} is already in the repository, and ${code(copy.usedBy)} uses it` };
   if (files.includes('teralyst.json')) {
     let rules;
     try {
@@ -46,7 +51,7 @@ function existing(facts) {
     return { unknown: 'the workflows and scripts could not be searched for a check of the size of a pull request' };
   }
   const hit = hits.find(({ path }) => !path.endsWith(`/${scriptFile}`));
-  return hit ? { because: `${code(hit.path)} line ${hit.line} already looks at the size of a pull request: ${code(hit.text.trim().slice(0, 80))}` } : {};
+  return hit ? { because: `${code(hit.path)} line ${hit.line} already looks at the size of a pull request: ${code(hit.text.trim().slice(0, 80))}` } : { unused: copy?.path };
 }
 
 export default {
@@ -84,10 +89,11 @@ export default {
       why: [
         `${certain} of the last ${merged.length} merged pull requests (${percent(certain, merged.length)}%) changed more than ${defaultSizeLimit} lines, not counting lock files and generated files.`,
         'This counts the size, not whether a large change went wrong. The reasoning is that a change this large is hard to judge in one read, and that agents write more per change. Teralyst has not measured a link between size and failures in this repository.',
+        ...(check.unused ? [`${code(check.unused)} is in the repository, but no workflow or script that was found runs it.`] : []),
       ],
       key: 'smaller-prs',
       fill: {
-        script: `${folder}/${scriptFile}`,
+        script: check.unused ?? `${folder}/${scriptFile}`,
         lanes: files.includes('teralyst.json'),
         limit: defaultSizeLimit,
         large: { count: certain, total: merged.length },
