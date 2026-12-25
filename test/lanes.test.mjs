@@ -29,6 +29,8 @@ test('a broken teralyst.json is an error that names the problem', () => {
   broken('[]', /must hold one JSON object/);
   broken('null', /must hold one JSON object/);
   broken({ oneWayDoor: [] }, /"oneWayDoor" is not read/);
+  broken({ level: 2, areas: [] }, /"level" was a setting of an older Teralyst and is not used any more\. Delete it, and list the areas of this version.*teralyst start/);
+  broken({ oldProblems: 'fix-now', comments: 'none', reviewedAt: 'abc' }, /"oldProblems", "comments", "reviewedAt" were settings of an older Teralyst and are not used any more\. Delete them/);
   broken({ areas: 'docs' }, /"areas" must be a list/);
   broken({ areas: ['docs'] }, /each entry of "areas" must be an object/);
   broken({ areas: [{ path: 'docs', lane: 'fast' }] }, /needs a lane of person, proof, checks/);

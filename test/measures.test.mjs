@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
-import { approvalTime, areaStats, changesOf, eligibility, laneMap, laneMoves, mergedChanges, parsePatch, stillInPlace, suggestions } from '../src/measures.mjs';
+import { approvalTime, areaStats, changesOf, eligibility, laneMap, laneMoves, mergedChanges, offers, parsePatch, stillInPlace, suggestions } from '../src/measures.mjs';
 import banPattern from '../src/playbooks/ban-pattern.mjs';
 import protectTheTests from '../src/playbooks/protect-the-tests.mjs';
 import stopHiddenFlakes from '../src/playbooks/stop-hidden-flakes.mjs';
@@ -233,6 +233,21 @@ test('suggestions are counted as accepted, declined and open', (t) => {
     { playbook: 'smaller-prs', key: 'd', state: 'open' },
   ] });
   assert.deepEqual(suggestions(...open(repo, github)), { accepted: 1, declined: 2, open: 1 });
+});
+
+test('offers count the issues for each playbook name found in them', (t) => {
+  const repo = fixture(t);
+  const github = fakeGitHub({ issues: [
+    { playbook: 'require-checks', key: 'a', state: 'closed', reason: 'completed' },
+    { playbook: 'require-checks', key: 'b', state: 'closed', reason: 'not_planned' },
+    { playbook: 'require-checks', key: 'c', state: 'open' },
+    { playbook: 'a name nobody knows', key: 'd', state: 'closed', reason: 'completed' },
+  ] });
+  assert.deepEqual(offers(...open(repo, github)), [
+    { playbook: 'require-checks', offered: 3, accepted: 1, declined: 1 },
+    { playbook: 'a name nobody knows', offered: 1, accepted: 1, declined: 0 },
+  ]);
+  assert.match(offers(readFacts(repo), { now: base }).missing, /no origin remote/);
 });
 
 test('the median time to approval skips the author, bots and pull requests nobody approved', (t) => {

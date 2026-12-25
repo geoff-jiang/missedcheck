@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatStatus, readStatus } from '../src/status.mjs';
-import { addOrigin, base, cli, cliWith, fakeGh, fakeGitHub, fixture, pullRequestFixture, squash } from './helpers.mjs';
+import { addOrigin, base, cli, cliWith, fakeGh, fakeGitHub, fixture, squash } from './helpers.mjs';
 
 const json = (value) => JSON.stringify(value);
 const ciRun = 'https://github.com/acme/widgets/actions/runs/123';
@@ -25,7 +25,7 @@ test('an unreadable teralyst.json is said, and nothing else is guessed', (t) => 
   const repo = fixture(t);
   squash(repo, 'Old format (#1)', { 'teralyst.json': json({ level: 2 }) }, 5);
   const text = formatStatus(read(repo));
-  assert.match(text, /Unknown: teralyst\.json: "level" is not read/);
+  assert.match(text, /Unknown: teralyst\.json: "level" was a setting of an older Teralyst/);
   assert.doesNotMatch(text, /Merged changes/);
 });
 
