@@ -151,7 +151,7 @@ export default {
       versions: [...Object.entries(packages[0]?.manifest.engines ?? {}).map(([tool, range]) => `${tool} ${range}`), packages[0]?.manifest.packageManager?.split('+')[0], ...toolFiles.filter((path) => files.includes(path))].filter(Boolean),
       docs: files.filter((path) => /^(?:README|CONTRIBUTING)(?:\.\w+)?$/i.test(path)).sort().reverse(),
       devcontainer: devcontainers[0], claude: files.includes('.claude/settings.json'),
-      checkout: files.filter((path) => path.startsWith('.github/workflows/')).map((path) => texts.get(path)).join('\n').match(/actions\/checkout@[\w.-]+/)?.[0] ?? 'actions/checkout@v4',
+      checkout: files.filter((path) => path.startsWith('.github/workflows/')).map((path) => texts.get(path)).join('\n').match(/actions\/checkout@[\w.-]+/)?.[0] ?? 'actions/checkout@v7',
     };
     return { applies: true, why, key: `${evidence.map(({ kind }) => kind).join('+')}${seeded ? '' : '+no-seed'}`, fill };
   },
@@ -168,6 +168,8 @@ on:
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   setup:
     runs-on: ubuntu-latest
