@@ -244,7 +244,7 @@ test('the doctor lists every name the env file lacks in one message, with a fix,
   writeFileSync(join(dir, '.env'), 'DATABASE_URL=postgres://user:hunter2secret@localhost/app\n');
   const doctor = run(dir, 'bash', ['scripts/setup', 'doctor'], undefined, { PATH: `${join(dir, 'bin')}:${process.env.PATH}` });
   assert.equal(doctor.status, 1);
-  assert.match(doctor.stdout, /PROBLEM: \.env has no value for: A_KEY B_KEY\s*\n  FIX: add each name to \.env/);
+  assert.match(doctor.stdout, /PROBLEM: \.env does not name: A_KEY B_KEY\s*\n  FIX: add each name to \.env/);
   assert.doesNotMatch(doctor.stdout + doctor.stderr, /hunter2secret/);
 });
 

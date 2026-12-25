@@ -212,3 +212,8 @@ test('a path is quoted for a shell when it needs to be', () => {
   assert.equal(shell('app/[locale]/(shop)/page.tsx'), "'app/[locale]/(shop)/page.tsx'");
   assert.equal(shell("it's; rm -rf"), "'it'\\''s; rm -rf'");
 });
+
+test('a path that starts with a dash is not read as an option', () => {
+  assert.equal(shell('-x/a.md'), './-x/a.md');
+  assert.equal(shell('-x y'), "'./-x y'");
+});

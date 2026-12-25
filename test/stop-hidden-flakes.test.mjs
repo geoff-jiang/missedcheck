@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -285,33 +286,46 @@ function reportFor(t, tests, list) {
   return { report: join(directory, 'report.json'), list: join(directory, 'list.json'), summary, run: (...args) => run(directory, process.execPath, [report, ...args], undefined, { GITHUB_STEP_SUMMARY: summary }) };
 }
 
+const soon = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+
 test('the report script lists flaky tests with their owner and exits 0', (t) => {
-  const { report: file, list, summary, run: go } = reportFor(t, [['submits', 'flaky', '\u001b[31mTimeout | waiting\u001b[39m'], ['closes', 'unexpected'], ['clears', 'flaky']], [{ test: 'login.spec.ts > form > submits', owner: '@team', expires: '2999-01-01' }]);
+  const { report: file, list, summary, run: go } = reportFor(t, [['submits', 'flaky', '\u001b[31mTimeout | waiting\u001b[39m'], ['closes', 'unexpected'], ['clears', 'flaky']], [{ test: 'login.spec.ts > form > submits', owner: '@team', expires: soon(20) }]);
   const result = go(list, file);
   assert.equal(result.status, 0, result.stderr);
   const text = readFileSync(summary, 'utf8');
   assert.match(text, /## Flaky tests: 2/);
-  assert.match(text, /\| login\.spec\.ts > form > submits \| chromium \| 2 \| @team until 2999-01-01 \| Timeout \\\| waiting \|/);
+  assert.match(text, new RegExp(`\\| login\\.spec\\.ts > form > submits \\| chromium \\| 2 \\| @team until ${soon(20)} \\| Timeout \\\\\\| waiting \\|`));
   assert.match(text, /\| login\.spec\.ts > form > clears \| chromium \| 2 \| none \|/);
   assert.doesNotMatch(text, /closes|opens|\u001b/);
 });
 
-test('an expired or incomplete quarantine entry fails the job, with or without a report', (t) => {
-  const { report: file, list, run: go } = reportFor(t, [['submits', 'flaky']], [{ test: 'a', owner: '@team', expires: '2000-01-01' }, { test: 'b', expires: '2999-01-01' }, { test: 'c', owner: '@x', expires: 'soon' }, { test: 'd', owner: '@x', expires: '2999-01-01' }]);
+test('an expired, incomplete or too long quarantine entry fails the job, with or without a report', (t) => {
+  const { report: file, list, run: go } = reportFor(t, [['submits', 'flaky']], [{ test: 'a', owner: '@team', expires: '2000-01-01' }, { test: 'b', expires: '2999-01-01' }, { test: 'c', owner: '@x', expires: 'soon' }, { test: 'd', owner: '@x', expires: soon(30) }, { test: 'e', owner: '@x', expires: '2099-01-01' }]);
   for (const args of [[list, file], [list]]) {
     const result = go(...args);
     assert.equal(result.status, 1);
     assert.match(result.stdout, /::error::Quarantine entry for a is expired/);
     assert.match(result.stdout, /::error::Quarantine entry for b is incomplete/);
     assert.match(result.stdout, /::error::Quarantine entry for c is incomplete/);
+    assert.match(result.stdout, /::error::Quarantine entry for e is more than 30 days long/);
     assert.doesNotMatch(result.stdout, /entry for d/);
   }
 });
 
 test('the report script without a list, or without a readable report', (t) => {
-  const { report: file, run: go } = reportFor(t, [['submits', 'flaky']], []);
-  assert.equal(go('missing.json', file).status, 0);
-  const result = go('missing.json', 'missing-report.json');
+  const { report: file, list, run: go } = reportFor(t, [['submits', 'flaky']], []);
+  assert.equal(go(list, file).status, 0);
+  const gone = go('missing.json', file);
+  assert.equal(gone.status, 2);
+  assert.match(gone.stderr, /Cannot read the quarantine list missing\.json/);
+  const result = go(list, 'missing-report.json');
   assert.equal(result.status, 2);
   assert.match(result.stderr, /Cannot read the Playwright report missing-report\.json/);
+});
+
+test('the summary of a failed attempt also names a file that did not load', { skip: spawnSync('jq', ['--version']).status !== 0 }, () => {
+  const text = playbook.steps({ mode: 'reruns', runner: 'vitest', exec: 'npx', uploadRef: 'actions/upload-artifact@v4', command: { file: 'ci.yml', job: 'test', step: 'npx vitest run', line: 'npx vitest run' } })[0];
+  const filter = /jq -r '([^']+)'/.exec(text)[1];
+  const report = { testResults: [{ name: 'a.test.ts', status: 'failed', assertionResults: [] }, { name: 'b.test.ts', status: 'failed', assertionResults: [{ status: 'failed', fullName: 'b fails' }, { status: 'passed', fullName: 'b passes' }] }, { name: 'c.test.ts', status: 'passed', assertionResults: [] }] };
+  assert.equal(run('.', 'jq', ['-r', filter], JSON.stringify(report)).stdout, '- a.test.ts (did not load)\n- b fails\n');
 });

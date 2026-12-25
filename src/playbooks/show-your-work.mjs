@@ -103,7 +103,7 @@ function readConfig(facts, packageDir) {
 function scriptsFor({ manifest }, pkg, run) {
   const from = [pkg, { dir: '.', manifest }];
   const find = (wanted) => from.flatMap(({ dir, manifest: { scripts = {} } }) => Object.entries(scripts).filter(([name, value]) => wanted(name, value)).map(([name]) => ({ dir, name }))).at(0);
-  const command = (script) => script && `${script.dir === '.' ? '' : `cd ${shell(script.dir)} && `}${run} ${script.name}`;
+  const command = (script) => script && `${script.dir === '.' ? '' : `cd ${shell(script.dir)} && `}${run} ${shell(script.name)}`;
   const start = ['dev', 'start', 'serve'].map((wanted) => find((name) => name === wanted)).find(Boolean);
   return { start: command(start), test: command(find((name, value) => /\bplaywright test\b/.test(value)) ?? find((name) => /^(?:test:)?e2e$/.test(name))) };
 }

@@ -112,7 +112,7 @@ test('each tool gets the mechanism it has, with the version it was checked on, a
   const biome = stepsOf(repoWith(t, { dependencies: { '@biomejs/biome': '2.6.12' } }));
   assert.match(biome[2], /`style\/noRestrictedImports` with `options\.paths`.*\(checked on Biome 2\.6\.12\).*`plugins`.*`register_diagnostic\(/);
   assert.match(biome[1], /^Look for a rule that is already installed and covers the identifier\. Read `biome\.json`, which does not exist yet, and the rule list at https:\/\/biomejs\.dev\/linter\/rules\//);
-  assert.match(eslintSteps[2], /an ast-grep rule\. Add `sgconfig\.yml` with `ruleDirs: \[rules\]`.*`npx ast-grep scan`: it exits 1 on an error \(checked on ast-grep 0\.51\.4\)/);
+  assert.match(eslintSteps[2], /an ast-grep rule\. Add `sgconfig\.yml` with `ruleDirs: \[rules\]`.*install `@ast-grep\/cli` as a dev dependency, and run `npx --no-install ast-grep scan` .*: it exits 1 on an error \(checked on ast-grep 0\.51\.4\)/);
 });
 
 test('Yarn 1 prints a line before the output, and the step says how to avoid it', (t) => {
