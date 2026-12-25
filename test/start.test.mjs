@@ -108,7 +108,7 @@ test('a private repository without rulesets, and one person, are told that the c
   const alone = fakeGitHub({ required: 'not offered', pullRequests: [{ number: 1, mergedAt: new Date().toISOString(), author: 'alice' }, { number: 2, mergedAt: new Date().toISOString(), author: 'alice' }] });
   const text = guide(repo, alone);
   assert.match(section(text, 'Where the repository stands'), /Not enforced.*this plan has no required checks for a private repository/);
-  assert.match(section(text, 'Turn on the lane check, after a separate yes'), /only advises\.\nRecent pull requests have one author/);
+  assert.match(section(text, 'Turn on the lane check, after a separate yes'), /only advises\.\nRecent pull requests have one author.*no pull request in a person lane can merge, not even with an administrator's override.*Say that before the rule is applied/);
 });
 
 test('without GitHub the guide still prints, and says what is unknown', (t) => {
@@ -117,6 +117,8 @@ test('without GitHub the guide still prints, and says what is unknown', (t) => {
   assert.match(text, /I recommend `apps\/web`/);
   assert.match(section(text, 'Do the playbooks that apply'), /These could not be decided[\s\S]*no origin remote/);
   assert.doesNotMatch(text, /Recent pull requests have one author/);
+  assert.match(section(text, 'Write teralyst.json'), /400 lines when the file says nothing: add `"sizeLimit": <number>` only for another answer/);
+  assert.match(section(text, 'Do the playbooks that apply'), /no run on GitHub can fail, because there is no GitHub or because the playbook only changes a setting that no workflow reads, leave the entry out/);
 });
 
 test('repeated review comments get a step of their own, because suggest never raises that playbook', (t) => {

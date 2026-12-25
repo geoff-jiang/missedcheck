@@ -143,7 +143,7 @@ function playbookSection({ playbooks: found, rules }) {
   const lines = found.offer.map(({ name, why }) => `- ${code(name)}${perArea.has(name) ? ` (once per area${adoptedIn(name).length ? `, already in ${list(adoptedIn(name))}` : ''})` : ''}: ${why[0]}`);
   if (!lines.length) lines.push('None applies right now.');
   const out = [...found.offer.length ? ['One pull request each, in this order. Fetch each one with `teralyst suggest --only <name>`.'] : [], ...lines];
-  if (found.offer.length) out.push('', 'After each one is merged by the developer, plant the bug it should catch, see the check fail on GitHub, and remove the bug. Then add `{ "playbook": "<name>", "area": "<area>", "provenBy": "<link to the failing run>" }` to `adopted` in `teralyst.json`, in a small pull request. A link to an Actions run is shown as such. Anything else is shown as "shown by the team". If the failing run cannot be shown, because there is no GitHub, leave the entry out and say so in the report. Try changes in a scratch clone, not in this checkout.');
+  if (found.offer.length) out.push('', 'After each one is merged by the developer, plant the bug it should catch, see the check fail on GitHub, and remove the bug. Then add `{ "playbook": "<name>", "area": "<area>", "provenBy": "<link to the failing run>" }` to `adopted` in `teralyst.json`, in a small pull request. A link to an Actions run is shown as such. Anything else is shown as "shown by the team". If no run on GitHub can fail, because there is no GitHub or because the playbook only changes a setting that no workflow reads, leave the entry out and say so in the report. Try changes in a scratch clone, not in this checkout.');
   if (found.waiting.length) out.push('', `Waiting for another playbook first: ${found.waiting.map(({ name, waitingFor }) => `${code(name)} (after ${list(waitingFor)})`).join(', ')}.`);
   if (found.undecided.length) out.push('', 'These could not be decided from what was read, and each says why. Decide with what you can run, and ask the developer:', ...found.undecided.map(({ name, reason }) => `- ${code(name)}: ${reason}`));
   return out;
@@ -156,14 +156,14 @@ export function formatStart(start) {
     ['Basics first', basicsSection(start)],
     ['Choose one area', areaSection(start)],
     ['Ask once', ['Send one message with these questions, each with its recommendation. Say that "yes to all" accepts every recommendation, and that a yes lets you create branches and open pull requests, but not merge them, change repository settings or move an area to another lane.', '', ...questions(start).map((question, index) => `${index + 1}. ${question}`)]],
-    ['Write teralyst.json', ['Put the answers in `teralyst.json`, with every new area in the `person` lane, and open a pull request. The developer merges it.', '', block(skeleton(start), 'json')]],
+    ['Write teralyst.json', ['Put the answers in `teralyst.json`, with every new area in the `person` lane, and open a pull request. The developer merges it. The size limit is 400 lines when the file says nothing: add `"sizeLimit": <number>` only for another answer.', '', block(skeleton(start), 'json')]],
     ['Do the playbooks that apply', playbookSection(start)],
     ['Repeated review comments', ['Run `teralyst history`. When 3 or more comments from people, in 2 or more pull requests, ask for the same thing, do `teralyst suggest --only ban-pattern`.']],
     ['One line for the agent instructions', [`Add this line to ${code(instructions)}, in a pull request: "When someone corrects you on something a tool could catch, propose the check in the same pull request."`]],
     ['Turn on the lane check, after a separate yes', [
       'Ask for a second yes. Then `teralyst check --workflow | git apply` adds the job that posts `teralyst/lane` on every pull request, and `teralyst suggest --workflow | git apply` adds the weekly job that opens suggestions. An administrator applies the rule that requires the check: `teralyst check --ruleset` prints it, and nothing here applies it.',
       ...(enforced?.advisory ? [`Say plainly that ${plain(enforced.advisory)}, so the check only advises.`] : []),
-      ...(alone ? ['Recent pull requests have one author. GitHub does not let them approve their own pull request, so the check only advises unless their agent works from its own account.'] : []),
+      ...(alone ? ['Recent pull requests have one author. GitHub does not let an author approve their own pull request, so once the rule is applied, no pull request in a person lane can merge, not even with an administrator\'s override, until another person approves it. Say that before the rule is applied. It does not happen if their agent works from its own account.'] : []),
     ]],
     ['Report', ['Tell the developer what changed, what you proved, and what stays unknown. Run `teralyst status` and name the one next step it gives, and what this area still needs before a person may move it to the next lane. Eligible only means the numbers allow it.']],
   ];
