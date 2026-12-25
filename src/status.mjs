@@ -8,7 +8,7 @@ import { code, plain } from './markdown.mjs';
 // The numbers come from src/measures.mjs. Nothing here says that a playbook caused a change: it shows what happened, and what a person may decide.
 
 // Playbooks a team carries out one area at a time. The others cover the whole repository at once.
-const perArea = new Set(['show-your-work', 'no-new-any']);
+export const perArea = new Set(['show-your-work', 'no-new-any']);
 const stricter = { checks: 'proof', proof: 'person' };
 
 // One step only. A revert in an area suggests a stricter lane; then an area that meets the bar; then the busiest area without a playbook that is still in place in another area after 30 days.
