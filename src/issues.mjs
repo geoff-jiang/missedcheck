@@ -7,6 +7,7 @@ import { suggest, suggestionSections } from './suggest.mjs';
 export const label = 'teralyst';
 const limits = { open: 3, pages: 30, bytes: 60000 };
 const home = 'geoff-jiang/missedcheck';
+const withoutGh = (error) => error.message.replace(/^gh could not read them: /, '');
 
 // The marker is how Teralyst finds its own issues. Only an issue that also has the label is believed.
 // `<` and `>` are escaped so that text in the key can never close the comment.
@@ -122,19 +123,22 @@ function ensureLabel(rest, { owner, name }) {
 export function openIssue(github, result) {
   const candidates = result.results.filter(({ status, waitingFor }) => status === 'applies' && !waitingFor.length);
   if (!candidates.length) return { notes: [] };
+  let decision;
+  let made;
+  let issue;
   try {
-    const decision = decide(readIssues(github.rest, github), candidates);
+    decision = decide(readIssues(github.rest, github), candidates);
     if (!decision.pick) return { notes: decision.notes };
     ensureLabel(github.rest, github);
-    const { title, body } = issueFor(result, decision.pick, decision.again);
-    const issue = post(github.rest, `repos/${github.owner}/${github.name}/issues`, { title, body, 'labels[]': label });
-    if (!issue.labels.some((each) => each.name === label)) {
-      throw new Error(`#${issue.number} was opened without the ${label} label, so the next run cannot find it. Add the label to it by hand`);
-    }
-    return { opened: { number: issue.number, url: issue.html_url, title }, notes: decision.notes };
+    made = issueFor(result, decision.pick, decision.again);
+    issue = post(github.rest, `repos/${github.owner}/${github.name}/issues`, { ...made, 'labels[]': label });
   } catch (error) {
-    throw new Error(`Nothing was opened, because ${error.message.replace(/^gh could not read them: /, '')}`);
+    throw new Error(`Nothing was opened, because ${withoutGh(error)}`);
   }
+  if (!issue.labels.some((each) => each.name === label)) {
+    throw new Error(`#${issue.number} was opened without the ${label} label, so the next run cannot find it. Add the label to it by hand.`);
+  }
+  return { opened: { number: issue.number, url: issue.html_url, title: made.title }, notes: decision.notes };
 }
 
 export function openSuggestion(directory, { ref = 'HEAD', github } = {}) {
@@ -148,7 +152,13 @@ export function formatOpened({ opened, notes }, nothingToSuggest) {
   return `${opened ? `Opened #${opened.number}: ${opened.url}` : 'Opened nothing.'}\n${lines ? `${lines}\n` : ''}${!opened && nothingToSuggest ? `\n${nothingToSuggest}` : ''}`;
 }
 
-const commit = (rest, repository, ref) => rest(`repos/${repository}/commits/${ref}`).sha;
+function commit(rest, repository, ref) {
+  try {
+    return rest(`repos/${repository}/commits/${ref}`).sha;
+  } catch (error) {
+    throw new Error(`Could not find the commit of ${repository}@${ref}, because ${withoutGh(error)}`);
+  }
+}
 const sha = /^[0-9a-f]{40}$/;
 
 // The weekly job. Tags are kept for the person reading the patch, and every action and Teralyst itself is pinned to a commit.
