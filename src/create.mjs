@@ -39,7 +39,7 @@ function requireNoOtherTests(root) {
 const label = (run) => (run.includes('test') ? 'tests' : 'checks');
 
 // A repository that pins actions to commits expects new workflows to do the same.
-function pinActions(text, { files, read }) {
+export function pinActions(text, { files, read }) {
   const workflows = files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)).map(read).join('\n');
   return text.replace(/uses: ([\w./-]+)@\S+/g, (tagged, action) =>
     workflows.match(new RegExp(`uses: ${action}@[0-9a-f]{40}(?: +#.*)?`))?.[0] ?? tagged);
@@ -100,7 +100,7 @@ export function missingBuild({ files }, { main, module, bin, scripts }, run = ['
 export const publishesWorkflows = ({ files, read }, { files: published, private: hidden }) =>
   !hidden && !published && files.includes('.npmignore') && !/^\/?\.(?:github|\*)/m.test(read('.npmignore'));
 
-const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
+export const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
 
 export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
   const { revision, workflows } = audit(directory, ref);

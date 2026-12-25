@@ -1,29 +1,48 @@
-// One command for every check, with short output. Usage: yarn check [test files...]
+// One command for every check, with short output. Usage: node scripts/check.mjs [test files...]
 // Exit: 0 passed, 1 a check failed, 2 a check could not run.
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 
-const logs = "node_modules/.cache/check";
+// The only part to edit: one [name, command] per check, in the order they run.
+// Only list checks that pass on the default branch. A check that is always red teaches agents to ignore the result.
 const files = process.argv.slice(2);
 const steps = [
-  ["lint", ["yarn", "lint", "--quiet"]],
-  ["types", ["yarn", "tsc", "--noEmit", "--incremental", "false", "--pretty", "false"]],
-  // Server tests need Postgres and Redis, so the full run leaves them to CI.
-  ["tests", files.length ? ["yarn", "test", ...files] : ["yarn", "test", "--project", "app", "--project", "shared-*"]],
+  ["lint", ["npm", "run", "lint"]],
+  ["types", ["npm", "run", "typecheck"]],
+  // Tests that need a database or another service belong in CI, not in this run.
+  ["tests", files.length ? ["npm", "test", "--", ...files] : ["npm", "test"]],
 ];
+// Must be git-ignored. Check with: git check-ignore -v <logs>/x.log
+const logs = "node_modules/.cache/check";
 const minutes = Number(process.env.CHECK_TIMEOUT_MINUTES ?? 10);
+
 mkdirSync(logs, { recursive: true });
+let running;
+const stop = () => {
+  try {
+    process.kill(-running.pid, "SIGKILL");
+  } catch {}
+};
+// An agent that gives up on this script must not leave the checks running.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    if (running) stop();
+    process.exit(2);
+  });
+}
 
 const run = ([name, [cmd, ...args]]) =>
   new Promise((resolve) => {
     const log = `${logs}/${name}.log`;
     const out = createWriteStream(log);
-    // Own process group, so a timeout also stops what yarn started.
-    const child = spawn(cmd, args, { detached: true, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
+    // Own process group, so a timeout also stops what the command started.
+    const child = (running = spawn(cmd, args, { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } }));
     let broke;
     const timer = setTimeout(() => {
       broke = `no result after ${minutes} minutes`;
-      process.kill(-child.pid, "SIGKILL");
+      stop();
+      child.stdout.destroy();
+      child.stderr.destroy();
     }, minutes * 60_000);
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
@@ -34,18 +53,28 @@ const run = ([name, [cmd, ...args]]) =>
     });
   });
 
+// A short log is shown whole, because the useful line is often above the word "error". A long one starts at the first error message,
+// not at a list of failed names. A line of a file's report is indented, so back up to the file name above it.
+function excerpt(lines) {
+  if (lines.length <= 15) return lines;
+  const find = (re) => lines.findIndex((l) => re.test(l) && !/\b0 errors?\b/i.test(l));
+  let first = find(/^\s*FAIL\s/);
+  if (first < 0) {
+    first = Math.max(0, find(/error|fail|✖|✗|^not ok/i));
+    const above = lines.findLastIndex((l, i) => i < first && i >= first - 5 && !/^\s/.test(l));
+    if (/^\s/.test(lines[first]) && above >= 0) first = above;
+  }
+  return lines.slice(first, first + 15);
+}
+
 let exit = 0;
 for (const step of steps) {
   const r = await run(step);
   if (!r.broke && r.code === 0) continue;
   exit = Math.max(exit, r.broke ? 2 : 1);
   const lines = readFileSync(r.log, "utf8").split("\n").filter((l) => l.trim());
-  // Short logs are shown whole: the useful line is often above the word "error".
-  // Vitest lists names first and errors later, so start at the errors.
-  const find = (re) => lines.findIndex((l) => re.test(l));
-  const first = lines.length <= 15 ? 0 : Math.max(0, find(/^\s*FAIL\s/) >= 0 ? find(/^\s*FAIL\s/) : find(/error|fail/i));
   console.log(`${r.name} ${r.broke ? `could not run: ${r.broke}` : "failed"}`);
-  console.log(lines.slice(first, first + 15).map((l) => `  ${l.slice(0, 200)}`).join("\n"));
+  if (lines.length) console.log(excerpt(lines).map((l) => `  ${l.slice(0, 200)}`).join("\n"));
   console.log(`  full log: ${r.log}\n`);
 }
 if (!exit) console.log(`passed: ${steps.map(([n]) => n).join(", ")}`);

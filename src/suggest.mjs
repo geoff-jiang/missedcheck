@@ -48,25 +48,7 @@ const reasons = (results) => results.map(({ name, status, reason, waitingFor }) 
   ? `- \`${name}\` applies, but only after ${waitingFor.map((other) => `\`${other}\``).join(', ')} stops applying`
   : `- \`${name}\` ${status === 'unknown' ? 'could not be decided' : 'does not apply'}: ${reason}`)).join('\n');
 
-export function formatSuggestion({ revision, suggestion, results }) {
-  const open = results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt);
-  const unbuilt = results.filter(({ reason }) => reason === notBuilt).length;
-  const notes = [
-    ...(open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : []),
-    ...(unbuilt ? [`${unbuilt} more ${unbuilt === 1 ? 'playbook is' : 'playbooks are'} not built yet.`] : []),
-  ];
-  if (!suggestion) {
-    const rest = results.filter(({ status, waitingFor }) => status === 'does-not-apply' || waitingFor?.length);
-    return `Revision ${revision.slice(0, 7)}. Nothing to suggest right now.
-
-${rest.length ? `${reasons(rest)}\n\n` : ''}${notes.join('\n\n')}${notes.length ? '\n' : ''}`;
-  }
-  const { name, title, why, cost, steps, proof, undo } = suggestion;
-  return `# ${title}
-
-Revision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.
-
-## Why it applies here
+export const suggestionSections = ({ why, steps, proof, undo, cost }) => `## Why it applies here
 
 ${why.map((sentence) => `- ${sentence}`).join('\n')}
 
@@ -84,7 +66,27 @@ ${undo}
 
 ## Cost and risk
 
-${cost}
+${cost}`;
+
+export function formatSuggestion({ revision, suggestion, results }) {
+  const open = results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt);
+  const unbuilt = results.filter(({ reason }) => reason === notBuilt).length;
+  const notes = [
+    ...(open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : []),
+    ...(unbuilt ? [`${unbuilt} more ${unbuilt === 1 ? 'playbook is' : 'playbooks are'} not built yet.`] : []),
+  ];
+  if (!suggestion) {
+    const rest = results.filter(({ status, waitingFor }) => status === 'does-not-apply' || waitingFor?.length);
+    return `Revision ${revision.slice(0, 7)}. Nothing to suggest right now.
+
+${rest.length ? `${reasons(rest)}\n\n` : ''}${notes.join('\n\n')}${notes.length ? '\n' : ''}`;
+  }
+  const { name, title } = suggestion;
+  return `# ${title}
+
+Revision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.
+
+${suggestionSections(suggestion)}
 ${notes.length ? `\n${notes.join('\n\n')}\n` : ''}`;
 }
 
