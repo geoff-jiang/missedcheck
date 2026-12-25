@@ -2,36 +2,26 @@
 
 # Teralyst
 
-Makes your repo safer for coding agents, with your own agent as the guide.
+Checks that your coding agent's work is checked, with your own agent as the guide.
 
 Tell your agent:
 
 > Run `npx github:geoff-jiang/teralyst start` and walk me through it.
 
-It explains what your repo is missing, recommends what to do, and asks you once. Then it sets
-up only what you approve, and plants a bug to show that each new check works. For example, it
-fixes tests that never run on pull requests, or an agent that says "done" while tests fail.
+It prints a guide for your agent, filled with facts read from your repo. The guide has your agent
+tell you where the repo stands, make sure tests run on pull requests first, and recommend one
+busy, low-risk area to start with. It asks you once, with a recommendation for each question,
+and "yes to all" accepts them. A yes covers branches and pull requests, never merging, repo
+settings or moving an area to another lane. Then it works through the playbooks that apply, one
+pull request each, and plants a bug to show that each new check fails. `teralyst start` changes
+nothing itself, and it is meant to be run once for each area. When the repo already lists areas,
+it skips them and offers the next one.
 
-You can also install it as a skill, and then just ask your agent to make the repo safer:
+You can also install it as a skill, and then just ask your agent to start:
 
 ```sh
 npx skills add geoff-jiang/teralyst
 ```
-
-## What you choose
-
-| Level | Result |
-| --- | --- |
-| 1. Connect | Claude runs your checks before it finishes |
-| 2. Enforce | Pull requests run the same checks |
-| 3. Fill gaps | Missing tests, type checks, linting or formatting are added |
-| 4. Strengthen | Repeated review comments and past bugs become checks |
-
-You also choose whether to fix old problems now or only block new ones, and whether to clean up
-comments. Your agent recommends an answer to each question.
-
-In [trials on four small repos](docs/evidence/four-repos.md), the diagnosis took under a minute
-and the setup took 2 to 7 minutes.
 
 ## See where you stand
 
@@ -67,7 +57,7 @@ Since 2026-09-26. Each change is judged by the `teralyst.json` that was in force
 Rework means that a later fix changed lines that were written at most 14 days before it.
 The history is the last 90 days of the first-parent line of `--ref` (default `HEAD`). Rework
 and large histories are bounded, and it says when a part stopped early or took long. `--json`
-prints the same as data. Eligible does not mean safe, and only a person changes a lane.
+prints the same as data. Eligible only means the numbers allow it, and only a person changes a lane.
 
 ## What it suggests
 
@@ -93,7 +83,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 
 | Command | What it does | Seen working |
 | --- | --- | --- |
-| `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
+| `start` | Prints a guide for your coding agent to improve one area of your repo, filled with facts it read. Changes nothing | [Tests](test/start.test.mjs) |
 | `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data. `--open` turns it into a GitHub issue, and `--workflow` prints a weekly job that does so | [Tests](test/suggest.test.mjs), [issues](test/issues.test.mjs) |
 | `status` | Shows the lanes of your areas, what merged in them under the rules of its time, rework, lane moves, and one next step. Read-only. `--json` gives data | [Tests](test/status.test.mjs), [measures](test/measures.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |

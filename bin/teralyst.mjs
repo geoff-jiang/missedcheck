@@ -8,7 +8,8 @@ import { connect, connectTo } from '../src/github.mjs';
 import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
-import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
+import { formatHandoff, readGuide } from '../src/guide.mjs';
+import { formatStart, readStart } from '../src/start.mjs';
 import { postLane, readEvent } from '../src/post.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 import { formatOpened, openSuggestion, weeklyWorkflow } from '../src/issues.mjs';
@@ -19,7 +20,7 @@ const usage = `Usage: teralyst <command> [checkout] [options]
 Tell your coding agent: "Run teralyst start and walk me through it."
 
 Commands:
-  start    Print a guide for your coding agent, based on what this repository is missing
+  start    Print a guide for your coding agent to choose one area and improve it, made from this repository
   suggest  Print the first improvement that fits this repository, with steps for your coding agent
            (--open turns it into a GitHub issue, --workflow adds a weekly job that does so)
   status   Show which areas are in which lane, what happened there lately, and one next step (read-only)
@@ -142,7 +143,10 @@ function main() {
     if (result.missing.length) process.exitCode = 3;
     return;
   }
-  if (command === 'start') return process.stdout.write(formatGuide(readGuide(directory, values.ref)));
+  if (command === 'start') {
+    process.stderr.write('Reading the repository and running the check of every playbook. This can take a minute on a large repository.\n');
+    return process.stdout.write(formatStart(readStart(directory, { ref: values.ref })));
+  }
   if (command === 'suggest' && values.workflow) {
     const { patch, version } = weeklyWorkflow(directory, { ref: values.ref, pin: values.pin });
     process.stdout.write(patch);
