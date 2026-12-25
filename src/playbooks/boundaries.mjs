@@ -33,6 +33,7 @@ const slug = (path) => path.replace(/^.*\//, '').replace(/[^\w-]/g, '-');
 const ownerOf = (path, folders) => folders.filter((dir) => path.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
 
 // Relative imports that leave one workspace and enter another, counted by the pair of workspaces.
+// A workspace inside another one is left out: a rule on the outer folder would also match every import within the inner one.
 function crossings({ source, packages }) {
   const folders = packages.filter(({ dir, manifest }) => dir !== '.' && !manifest.missing).map(({ dir }) => dir);
   if (folders.length < 2) return { folders, total: 0, pairs: [] };
@@ -44,7 +45,7 @@ function crossings({ source, packages }) {
     for (const [, , spec] of text.matchAll(specifier)) {
       const target = posix.join(posix.dirname(path), spec);
       const to = ownerOf(target, folders);
-      if (!to || to === from) continue;
+      if (!to || to === from || from.startsWith(`${to}/`) || to.startsWith(`${from}/`)) continue;
       total += 1;
       const pair = pairs.get(`${from}\0${to}`) ?? { from, to, count: 0, file: path, target };
       pair.count += 1;
@@ -260,7 +261,6 @@ export default {
       const [other] = present.filter((name) => name !== 'dependency-cruiser');
       if (other) return { applies: false, because: `${tools[other].label} is set up, but no workflow runs it. Run it in the workflow that runs lint` };
     }
-
 
     return build(present);
   },

@@ -267,3 +267,9 @@ test('suggest --only prints the steps, and the command line reports an unknown w
   assert.match(out.stdout, /This could not be decided/);
   assert.match(out.stdout, /## Steps for your coding agent/);
 });
+
+test('imports between a workspace and one inside it do not count, because a rule on the outer folder would match the inner one too', (t) => {
+  const files = { 'packages/a/inner/package.json': JSON.stringify({ name: '@mono/inner' }) };
+  for (let index = 0; index < 6; index += 1) files[`packages/a/inner/in-${index}.ts`] = "import { a } from '../src/index';\n";
+  assert.match(because(monorepo(t, { crossings: 0, files, manifest: { workspaces: ['packages/*', 'packages/a/inner'] } })), /^0 relative imports leave/);
+});
