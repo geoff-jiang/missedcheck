@@ -43,3 +43,12 @@ code owners. A change to one is always in the `person` lane.
 **Proof**:
 A GitHub Actions artifact named `teralyst-proof-<area>`, unexpired and not
 empty, made by a run of the pull request's latest commit.
+
+**Merged change**:
+A pull request that reached the default branch, as a merge commit or a squash
+commit with its number. It is placed in a lane by the rules in force just
+before it merged, so an old change is not judged by new rules.
+
+**Rework**:
+A later fix, or a revert, that changes lines which were written at most 14 days
+before it. Pure spacing changes, lockfiles and generated files are left out.

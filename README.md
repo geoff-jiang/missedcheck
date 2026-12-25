@@ -35,25 +35,39 @@ and the setup took 2 to 7 minutes.
 
 ## See where you stand
 
-`teralyst status` reads your repo and changes nothing. It never guesses: what it can't
-check is "unknown". Merge rules are read with the [GitHub CLI](https://cli.github.com).
+`teralyst status` shows which areas are in which lane, whether GitHub enforces it, what
+happened there lately, and one next step. It reads Git, GitHub and `teralyst.json` each time,
+keeps nothing, and changes nothing. What it can't read is "unknown", with the reason, and only
+what depends on it. GitHub is read with the [GitHub CLI](https://cli.github.com). A made-up example:
 
 ```text
-SAFETY: not protected yet
-  pass     One command runs every check: npm run verify
-  FAIL     Claude runs your checks before finishing: no finish hook is committed
-  pass     Pull requests run your tests: .github/workflows/test.yml
-  FAIL     A failing check blocks merging: main requires no checks
+## Map
 
-NEXT: Claude runs your checks before finishing
-  teralyst hook --finish 'npm run verify' > hook.patch
+- `apps/web/src/settings`: proof
+- `docs`: checks
+Everything else is in the person lane. Size limit: 400 lines. One-way doors: `packages/db/migrations`, ...
+Not enforced: `teralyst/lane` is not a required check.
+
+## Merged changes
+
+Since 2026-09-26. Each change is judged by the `teralyst.json` that was in force just before it merged.
+- person: 12 changes
+- proof: 9 changes
+- checks: 4 changes, and 6 documentation changes on their own
+
+## Areas
+
+- `apps/web/src/settings` (proof): 9 merged, 612 lines, 3 fixes, 1 revert, 1 reworked within 14 days
+
+## Next step
+
+1 revert in `apps/web/src/settings`, which is in the proof lane. Consider the person lane.
 ```
 
-Run it again as the project grows. Your choices are kept in `teralyst.json`, so it can list
-new folders without tests and risky areas that changed a lot.
-
-It also finds instructions Claude never sees. A `CLAUDE.md` at the root
-[hides every nested `AGENTS.md`](docs/evidence/instruction-loading.md).
+Rework means that a later fix changed lines that were written at most 14 days before it.
+The history is the last 90 days of the first-parent line of `--ref` (default `HEAD`). Rework
+and large histories are bounded, and it says when a part stopped early or took long. `--json`
+prints the same as data. Eligible does not mean safe, and only a person changes a lane.
 
 ## What it suggests
 
@@ -80,7 +94,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | --- | --- | --- |
 | `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
 | `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data. `--open` turns it into a GitHub issue, and `--workflow` prints a weekly job that does so | [Tests](test/suggest.test.mjs), [issues](test/issues.test.mjs) |
-| `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
+| `status` | Shows the lanes of your areas, what merged in them under the rules of its time, rework, lane moves, and one next step. Read-only. `--json` gives data | [Tests](test/status.test.mjs), [measures](test/measures.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
 | `patch` | Makes your existing tests run on pull requests too | [A bug without it: no checks](https://github.com/geoff-jiang/altcha/pull/2). [The same bug with it: caught](https://github.com/geoff-jiang/altcha/pull/3) |

@@ -78,10 +78,10 @@ export function parseRules(text) {
 const covers = (area, path) => path === area || path.startsWith(`${area}/`);
 // Folders match whole names: `docs` is not `docs-site`. A door also matches in another letter case, because some checkouts do not tell them apart.
 const isDoor = (path, doors) => /^teralyst\.json$|^\.github(?:\/|$)|(?:^|\/)CODEOWNERS$/i.test(path) || doors.some((door) => covers(door.toLowerCase(), path.toLowerCase()));
-const areaOf = (path, areas) => areas.filter((area) => covers(area.path, path)).sort((a, b) => b.path.length - a.path.length)[0];
+export const areaOf = (path, areas) => areas.filter((area) => covers(area.path, path)).sort((a, b) => b.path.length - a.path.length)[0];
 
-const lockfile = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|pubspec\.lock|Podfile\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
-const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated|min)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
+export const lockfile = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|pubspec\.lock|Podfile\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
+export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated|min)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
 
 // What is wrong with the listing GitHub gave, or undefined. Counts from GitHub are trusted only when they agree.
 function listingProblem(files, changedFiles) {

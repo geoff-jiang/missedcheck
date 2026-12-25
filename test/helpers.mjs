@@ -133,13 +133,14 @@ const notOffered = 'Upgrade to GitHub Pro or make this repository public to enab
 
 // Answers the way GitHub does, for facts({ github }). Every call is kept in `requests`.
 // required: { classic: ['name'], rules: ['name'] }, or 'refused', or 'not offered' (private repository, free plan).
-// pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, ... }]
-export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [] } = {}) {
+// pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, createdAt, reviewNodes: [{ state, submittedAt, author }], ... }]
+// issues: [{ playbook, key, state: 'open' | 'closed', reason: 'completed' | 'not_planned' }], the ones Teralyst opened. artifacts: [{ name, expired, size_in_bytes, expires_at }].
+export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], issues = [], artifacts = [] } = {}) {
   const requests = [];
   const node = (pr) => ({
     title: 'A change', body: '', updatedAt: pr.mergedAt, ...pr,
     author: { login: pr.author ?? 'someone', __typename: pr.bot ? 'Bot' : 'User' }, mergedBy: { login: pr.mergedBy ?? 'maintainer' },
-    reviews: { nodes: (pr.reviewers ?? []).map((login) => ({ author: { login } })) },
+    reviews: { nodes: pr.reviewNodes ?? (pr.reviewers ?? []).map((login) => ({ author: { login } })) },
     commits: { nodes: [{ commit: { statusCheckRollup: pr.checks ? { state: pr.checks } : null } }] },
     files: { totalCount: pr.filesTotal ?? (pr.files ?? []).length, nodes: pr.files ?? [] },
   });
@@ -150,6 +151,14 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [] }
     rest(path) {
       requests.push(path);
       if (path === 'repos/acme/widgets') return { default_branch: branch, private: required === 'not offered' };
+      if (path.startsWith('repos/acme/widgets/issues?labels=teralyst')) {
+        if (!path.endsWith('page=1')) return [];
+        return issues.map(({ playbook, key, state = 'open', reason }, index) => ({
+          number: index + 1, html_url: `https://github.com/acme/widgets/issues/${index + 1}`, state, state_reason: reason ?? null, labels: [{ name: 'teralyst' }],
+          body: `<!-- teralyst ${JSON.stringify({ playbook, key })} -->`,
+        }));
+      }
+      if (path.startsWith('repos/acme/widgets/actions/artifacts?name=')) return { artifacts: artifacts.filter(({ name }) => name === decodeURIComponent(/name=([^&]*)/.exec(path)[1])) };
       if (required === 'refused') throw denied('Resource not accessible (HTTP 403)');
       if (path === `repos/acme/widgets/branches/${branch}`) return { name: branch, protection: { enabled: Boolean(required.classic), required_status_checks: { contexts: required.classic ?? [] } } };
       if (required === 'not offered') throw denied(notOffered);
@@ -277,4 +286,24 @@ try {
 
 export function addOrigin(repo) {
   git(repo, 'remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
+}
+
+// Days are counted back from one moment, so that "13 days" and "15 days" are exact.
+export const base = Math.floor(Date.now() / 1000) * 1000;
+export const at = (days) => new Date(base - days * 864e5).toISOString();
+
+// A change merged by squashing: one commit with the pull request number in its title.
+export function squash(repo, title, files, days) {
+  for (const [path, text] of Object.entries(files)) write(repo, path, text);
+  return commitAll(repo, title, at(days));
+}
+
+// A pull request merged with a merge commit, as GitHub makes it: the branch commits are older, and the title is in the message.
+export function mergeBranch(repo, number, title, commits, days) {
+  const main = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
+  git(repo, 'checkout', '-q', '-b', `pr-${number}`);
+  commits.forEach(({ files, message = `Work on #${number}` }, index) => squash(repo, message, files, days + commits.length - index));
+  git(repo, 'checkout', '-q', main);
+  const merged = run(repo, 'git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '-q', '-m', `Merge pull request #${number} from acme/pr-${number}`, '-m', title, `pr-${number}`], undefined, { GIT_AUTHOR_DATE: at(days), GIT_COMMITTER_DATE: at(days) });
+  assert.equal(merged.status, 0, merged.stderr);
 }
