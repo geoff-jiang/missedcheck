@@ -113,6 +113,9 @@ const pin = (facts, action, fallback) => {
   return uses.find((use) => typeof use === 'string' && use.startsWith(`${action}@`)) ?? `${action}@${fallback}`;
 };
 
+// In a workflow path filter [ ] * ? + ! are pattern characters, and Next.js folders such as [locale] use them. JSON quoting is valid YAML.
+const pathFilter = (dir) => JSON.stringify(dir === '.' ? '**' : `${dir.replace(/[\\*?+![\]]/g, '\\$&')}/**`);
+
 const percent = (part, whole) => Math.round((part / whole) * 100);
 
 export default {
@@ -195,14 +198,14 @@ export default {
     }[kind];
 
     const server = ['web', 'electron'].includes(kind);
-    const before = `Run the same test twice, on the base and on this pull request, with the same data. For the base, put its code under the test: ${code("git checkout $(git merge-base origin/HEAD HEAD) -- . ':(exclude)<the proof test and its config>'")}, rebuild if the app needs it, run with ${code('PROOF_SIDE=before')}, then ${code('git checkout HEAD -- .')} and run with ${code('PROOF_SIDE=after')}. ${server ? 'Stop any running dev server first, because a config that reuses a running server tests the code that server started with, not the code you checked out. ' : ''}Files the pull request added stay in place. A new feature makes the before run fail at the step that needs it. Keep that run: its screenshot and trace are the before.`;
+    const before = `Run the same test twice, on the base and on this pull request, with the same data. Commit your work first, because switching sides overwrites files that are not committed. For the base, put its code under the test: ${code("git checkout $(git merge-base origin/HEAD HEAD) -- . ':(exclude)<the proof test and its config>'")}, rebuild if the app needs it, run with ${code('PROOF_SIDE=before')}, then ${code('git restore --source=HEAD --staged --worktree .')} (it also removes files that only the base has) and run with ${code('PROOF_SIDE=after')}. ${server ? 'Stop any running dev server first, because a config that reuses a running server tests the code that server started with, not the code you checked out. ' : ''}Files the pull request added stay in place. A new feature makes the before run fail at the step that needs it. Keep that run: its screenshot and trace are the before.`;
 
     const upload = `Run ${code(`node ${script} stamp ${proof}`)} after both runs. It writes ${code('proof.json')} with this commit and the size of every file, so commit first: a later commit makes the check fail. Upload the folder as ${code(proof)} and put its link in the pull request description. Copy ${code(example('proof-check.mjs'))} to ${where(script)}.${kind === 'mobile' ? ' If CI cannot start a simulator or emulator, run this on a developer machine and say so in the pull request: the check below then cannot run in CI.' : ''}`;
 
     const yaml = `name: Proof
 on:
   pull_request:
-    paths: ['${areaDir === '.' ? '**' : `${areaDir}/**`}', '.github/workflows/proof.yml']
+    paths: [${pathFilter(areaDir)}, '.github/workflows/proof.yml']
 permissions:
   contents: read
 jobs:

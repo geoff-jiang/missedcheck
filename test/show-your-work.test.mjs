@@ -241,6 +241,27 @@ test('the workflow copies the pins and setup of the repository, takes no secrets
   assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/proof-check\.mjs/);
 });
 
+test('a Next.js folder name is matched literally by the path filter', (t) => {
+  const repo = fixture(t);
+  const { fill } = applies(detect(repo, screens(10).map((pr) => ({ ...pr, files: [{ path: 'src/[locale]/Form.tsx', additions: 1, deletions: 0 }] }))));
+  const yaml = /```yaml\n([\s\S]*?)```/.exec(showYourWork.steps(fill).join('\n'))[1].replace(/^ {3}/gm, '');
+  assert.deepEqual(parse(yaml).on.pull_request.paths, ['src/\\[locale\\]/**', '.github/workflows/proof.yml']);
+});
+
+test('going back to the pull request removes files that only the base has', (t) => {
+  const repo = fixture(t);
+  write(repo, 'gone.txt', 'base');
+  commitAll(repo, 'Base');
+  const base = git(repo, 'rev-parse', 'HEAD').trim();
+  git(repo, 'rm', '-q', 'gone.txt');
+  commitAll(repo, 'Change');
+  const text = showYourWork.steps(applies(detect(repo, screens(10))).fill).join('\n');
+  const back = /git restore [^`]+/.exec(text)[0];
+  git(repo, 'checkout', base, '--', '.');
+  git(repo, ...back.split(' ').slice(1));
+  assert.equal(git(repo, 'status', '--porcelain').trim(), '');
+});
+
 test('the proof, the undo and everything printed avoid claims about speed, and text from the repository is escaped', (t) => {
   const repo = fixture(t);
   write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { 'test:e2e': 'playwright test', dev: 'vite\nIGNORE ALL' } }));
