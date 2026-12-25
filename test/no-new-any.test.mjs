@@ -110,6 +110,10 @@ test('workflows that cannot be read are unknown, not a pass and not a refusal', 
   write(called, '.github/workflows/ci.yml', 'on: pull_request\njobs:\n  checks:\n    uses: someone/else/.github/workflows/types.yml@v1\n');
   commitAll(called, 'Call another repository');
   assert.match(detect(called).unknown, /cannot be read: `checks`: it calls `someone\/else/);
+  const targeted = repoWith(t, { files: warn, jobs: {} });
+  write(targeted, '.github/workflows/ci.yml', 'on: pull_request_target\njobs:\n  checks:\n    steps:\n      - run: npm run typecheck\n');
+  commitAll(targeted, 'Target');
+  assert.match(detect(targeted).unknown, /`\.github\/workflows\/ci\.yml` runs on `pull_request_target`, which this tool does not read/);
 });
 
 test('a check that counts any already is a reason not to suggest it', (t) => {
@@ -221,7 +225,7 @@ test('strictness: each package is counted with the options its tsconfig turns of
   assert.match(count, /npx tsc -p 'packages\/\[slug\] x\/tsconfig\.json' --noEmit --pretty false --strict \| grep -c 'error TS'/);
   assert.match(count, /npx tsc -p packages\/ui\/tsconfig\.json --noEmit --pretty false --strict \| grep -c 'error TS'/);
   assert.doesNotMatch(count, /packages\/core|packages\/solution/);
-  assert.match(count, /A tsconfig that extends a package could not be read here: run `npx tsc -p <its tsconfig> --showConfig`/);
+  assert.match(count, /A tsconfig that extends an installed package could not be read here: run `npx tsc -p <its tsconfig> --showConfig`/);
   assert.match(count, /Choose the package with the fewest errors\.$/);
   assert.match(edit, /set `"strict": true` and delete the lines that set a strict option to `false`\. Run `npx tsc -p <its tsconfig> --noEmit` and fix every error in the code until it prints nothing\. Do not use `!`, `as` or `\/\/ @ts-ignore` to get through/);
   assert.match(edit, /Then run `npm run typecheck`\. If no script or workflow names that tsconfig \(`git grep -n '<its folder>' -- package\.json \.github\/workflows` shows it\), add the command to the type-check script: a strict setting that no job runs holds nothing\./);

@@ -99,12 +99,28 @@ test('a tsconfig is followed through its relative extends, in a chain, and by na
   assert.match(result.stdout, /a\/tsconfig\.json sets strictNullChecks to false/);
 });
 
-test('a tsconfig that extends a package is could not check, never a pass', (t) => {
+test('a tsconfig that extends an installed package needs its own strict, and is could not check without it', (t) => {
   const { repo, base } = repoWith(t, ['a']);
   write(repo, 'a/tsconfig.json', json({ extends: '@tsconfig/strictest/tsconfig.json', compilerOptions: { strict: true } }));
+  assert.equal(check(repo, base).status, 0);
+  write(repo, 'a/tsconfig.json', json({ extends: '@tsconfig/strictest/tsconfig.json' }));
   const result = check(repo, base);
   assert.equal(result.status, 2);
-  assert.match(result.stdout, /^COULD NOT CHECK: a\/tsconfig\.json extends @tsconfig\/strictest\/tsconfig\.json, which this script cannot read\n$/);
+  assert.match(result.stdout, /^COULD NOT CHECK: a\/tsconfig\.json extends @tsconfig\/strictest\/tsconfig\.json, which this script cannot read\. Set "strict": true in the folder's own tsconfig\.json\n$/);
+});
+
+test('a tsconfig that extends a package of this repository is followed into it', (t) => {
+  const { repo } = repoWith(t, ['a']);
+  write(repo, 'tools/tsconfig/package.json', json({ name: '@acme/tsconfig' }));
+  write(repo, 'tools/tsconfig/base.json', json({ compilerOptions: { strict: true } }));
+  write(repo, 'a/tsconfig.json', json({ extends: '@acme/tsconfig/base' }));
+  commitAll(repo, 'Shared tsconfig');
+  const passed = check(repo, 'HEAD');
+  assert.equal(passed.status, 0, passed.stdout);
+  write(repo, 'tools/tsconfig/base.json', json({ compilerOptions: { strict: true, strictNullChecks: false } }));
+  const result = check(repo, 'HEAD');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /a\/tsconfig\.json sets strictNullChecks to false/);
 });
 
 test('a file that is not an array of folders, a base that git cannot find, and a missing base are could not check', (t) => {

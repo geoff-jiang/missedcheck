@@ -83,11 +83,12 @@ function ruleStatus(facts, packages, found) {
 }
 
 // Where a tsconfig that is not a solution file stands: whether strict is on, the strict options it turns off, and what could not be read.
-function readTsconfigs(facts) {
+function readTsconfigs(facts, packages) {
   const { files, readAll, read } = facts.source;
   // A tsconfig inside a test folder belongs to a fixture of a test, not to the code that is shipped.
   const paths = files.filter((path) => isOwn(path) && !isTestFile(path) && tsconfigFile.test(path));
   const texts = readAll(paths);
+  const folders = new Map(packages.filter(({ manifest }) => typeof manifest.name === 'string').map(({ dir, manifest }) => [manifest.name, dir]));
   const own = [];
   const broken = [];
   for (const path of paths) {
@@ -101,7 +102,7 @@ function readTsconfigs(facts) {
   const readText = (path) => (files.includes(path) ? read(path) : undefined);
   const candidates = own.filter(({ path, solution }) => posix.basename(path) === 'tsconfig.json' && !solution).map(({ path }) => {
     try {
-      const { strict, off, unread } = strictness(readText, path);
+      const { strict, off, unread } = strictness(readText, path, folders);
       return { path, dir: posix.dirname(path), strict, off, unread };
     } catch {
       return { path, dir: posix.dirname(path), strict: false, off: [], unread: ['a file it extends'] };
@@ -119,10 +120,10 @@ function lintCommand(manager, tool, packages) {
   return [...run(manager, ...(tool === 'biome' ? ['biome', 'lint'] : [tool])), '.'].join(' ');
 }
 
-// The script that only type checks: one command of tsc with --noEmit, or a script named for it. A build that also runs tsc is not one.
+// The script that only type checks: one command of tsc with --noEmit for the whole project, or a script named for it. A build that also runs tsc is not one.
 function typeCheckCommand(manager, packages) {
   const scripts = packages.find(({ dir }) => dir === '.')?.manifest.scripts ?? {};
-  const single = /^\s*(?:(?:npx|pnpm exec|yarn)\s+)?(?:tsc|vue-tsc|tsgo)\b[^&;|]*--noEmit\b[^&;|]*$/;
+  const single = /^\s*(?:(?:npx|pnpm exec|yarn)\s+)?(?:tsc|vue-tsc|tsgo)\b(?![^&;|]*\s(?:-p|--project)\b)[^&;|]*--noEmit\b[^&;|]*$/;
   const named = Object.keys(scripts).find((name) => typeof scripts[name] === 'string' && !/--watch|\s-w\b/.test(scripts[name])
     && (single.test(scripts[name]) || (/type-?check|check[-:]?types/.test(name) && kinds.types.test(scripts[name]))));
   return named ? `${manager} run ${shell(named)}` : [...run(manager, 'tsc'), '--noEmit'].join(' ');
@@ -149,7 +150,7 @@ export default {
     const { packages, workflows, manager } = facts;
     if (!files.some((path) => isOwn(path) && (withTypeScript.test(path) || tsconfigFile.test(path)))) return { applies: false, because: 'there is no TypeScript: no .ts or .tsx file and no tsconfig' };
 
-    const { own, broken, candidates } = readTsconfigs(facts);
+    const { own, broken, candidates } = readTsconfigs(facts, packages);
     const loose = own.flatMap(({ path, options }) => ['strict', 'noImplicitAny', 'strictNullChecks'].filter((name) => options[name] === false).map((name) => ({ path, name })));
     let hits;
     try {
@@ -177,7 +178,7 @@ export default {
     if (!loose.length && !byAny) {
       const blind = [...broken.map((path) => `${code(path)} could not be parsed`), hits.missing && `the source could not be searched: ${hits.missing}`, many && status.unknown].filter(Boolean);
       if (blind.length) return { unknown: blind.join('; '), fill };
-      return { applies: false, because: `${hits} lines of source that is not test code have an explicit ${code('any')} or ${code('@ts-ignore')}, ${many ? `and the rule that bans ${code('any')} is at ${code('error')}` : `fewer than ${minimumHits}`}, and no tsconfig sets ${code('strict')}, ${code('noImplicitAny')} or ${code('strictNullChecks')} to ${code('false')}` };
+      return { applies: false, because: `${hits} ${hits === 1 ? 'line' : 'lines'} of source that is not test code ${hits === 1 ? 'has' : 'have'} an explicit ${code('any')} or ${code('@ts-ignore')}, ${many ? `and the rule that bans ${code('any')} is at ${code('error')}` : `fewer than ${minimumHits}`}, and no tsconfig sets ${code('strict')}, ${code('noImplicitAny')} or ${code('strictNullChecks')} to ${code('false')}` };
     }
 
     const ratchet = [
@@ -190,7 +191,7 @@ export default {
     if (firstMissing(workflows)) return { unknown: `no type check can be looked for: ${firstMissing(workflows)}` };
     const jobs = workflows.filter(({ onPullRequest }) => onPullRequest).flatMap(({ jobs: each }) => each);
     if (!jobs.some(({ runs }) => runs.includes('types'))) {
-      const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...jobs.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
+      const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...workflows.filter(({ targeted }) => targeted).map(({ path }) => `${code(path)} runs on ${code('pull_request_target')}, which this tool does not read`), ...jobs.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
       if (blind.length) return { unknown: `no job that runs the type check on pull requests was found, and part of the workflows cannot be read: ${blind[0]}` };
       return { applies: false, because: 'no job runs a type check on pull requests, so a type error that a stricter setting finds would not stop anything. Add that check first (`require-checks` describes how to require it)' };
     }
@@ -230,9 +231,9 @@ export default {
     const strictness = !packages.length
       ? [`Every ${code('tsconfig.json')} already turns on ${code('strict')} (${done} of ${done}), so there is no package to make strict: skip the rest.`]
       : [
-        `For strictness, count the errors each package would have. ${code('--strict')} on the command line does not undo an option that the tsconfig sets to ${code('false')} (checked on TypeScript 6.0.3), so each such option is repeated as a flag. A line that prints ${code('0')} means that package can be made strict with no change to its code:\n${indent(block(shown.map(count).join('\n'), 'sh'))}\n   ${packages.length > shown.length ? `${packages.length - shown.length} more have the same form. ` : ''}${manager === 'yarn' && !berry ? `Yarn 1 prints a ${code('yarn run v1.22.22')} line first, which is not an error. ` : ''}${shown.some(({ unread }) => unread) ? `A tsconfig that extends a package could not be read here: run ${code(`${tsc} -p <its tsconfig> --showConfig`)} and add a flag for each strict option it sets to ${code('false')}. ` : ''}Choose the package with the fewest errors.`,
+        `For strictness, count the errors each package would have. ${code('--strict')} on the command line does not undo an option that the tsconfig sets to ${code('false')} (checked on TypeScript 6.0.3), so each such option is repeated as a flag. A line that prints ${code('0')} means that package can be made strict with no change to its code:\n${indent(block(shown.map(count).join('\n'), 'sh'))}\n   ${packages.length > shown.length ? `${packages.length - shown.length} more have the same form. ` : ''}${manager === 'yarn' && !berry ? `Yarn 1 prints a ${code('yarn run v1.22.22')} line first, which is not an error. ` : ''}${shown.some(({ unread }) => unread) ? `A tsconfig that extends an installed package could not be read here: run ${code(`${tsc} -p <its tsconfig> --showConfig`)} and add a flag for each strict option it sets to ${code('false')}. ` : ''}Choose the package with the fewest errors.`,
         `In that package's ${code('tsconfig.json')}, set ${code('"strict": true')} and delete the lines that set a strict option to ${code('false')}. Run ${code(`${tsc} -p <its tsconfig> --noEmit`)} and fix every error in the code until it prints nothing. Do not use ${code('!')}, ${code('as')} or ${code('// @ts-ignore')} to get through: narrow the value, or parse it${schema ? ` with ${code(schema)}` : ''}. Before you open the pull request, run ${code('git grep -c "as unknown as"')} on both the base branch and this one: the number must not rise. Then run ${code(typecheck)}. If no script or workflow names that tsconfig (${code("git grep -n '<its folder>' -- package.json .github/workflows")} shows it), add the command to the type-check script: a strict setting that no job runs holds nothing.`,
-        `List the strict packages and keep them from being removed. Create ${code(listFile)} with the folder you made strict, such as ${code(JSON.stringify([shown[0].dir]))}, and copy ${example(checkerFile)} to ${code(checker)}. Add ${code(workflowFile)}:\n${indent(block(`name: strict-packages-check\non: pull_request\npermissions:\n  contents: read\njobs:\n  strict-packages-check:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - run: node ${checker} "$BASE" ${listFile}\n        env:\n          BASE: \${{ github.event.pull_request.base.sha }}`, 'yaml'))}\n   The script needs only Node and Git. It fails when a folder is removed from the list, and when a listed folder has no ${code('tsconfig.json')} that turns on ${code('strict')} with none of its options set to ${code('false')}. A tsconfig that extends a package is "could not check", never a pass. If the default branch requires checks, add ${code('strict-packages-check')}; ${code('require-checks')} describes how. Do one package per pull request, and add each to the list in its own.`,
+        `List the strict packages and keep them from being removed. Create ${code(listFile)} with the folder you made strict, such as ${code(JSON.stringify([shown[0].dir]))}, and copy ${example(checkerFile)} to ${code(checker)}. Add ${code(workflowFile)}:\n${indent(block(`name: strict-packages-check\non: pull_request\npermissions:\n  contents: read\njobs:\n  strict-packages-check:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - run: node ${checker} "$BASE" ${listFile}\n        env:\n          BASE: \${{ github.event.pull_request.base.sha }}`, 'yaml'))}\n   The script needs only Node and Git. It fails when a folder is removed from the list, and when a listed folder has no ${code('tsconfig.json')} that turns on ${code('strict')} with none of its options set to ${code('false')}. It follows ${code('extends')} into packages of this repository. A folder that extends an installed package needs its own ${code('"strict": true')}, and is "could not check" without it. If the default branch requires checks, add ${code('strict-packages-check')}; ${code('require-checks')} describes how. Do one package per pull request, and add each to the list in its own.`,
       ];
     return [...front, ...strictness];
   },
