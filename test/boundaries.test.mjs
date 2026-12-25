@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
 import boundaries from '../src/playbooks/boundaries.mjs';
 import { suggestOnly } from '../src/suggest.mjs';
-import { cli, commitAll, fixture, git, run, write } from './helpers.mjs';
+import { cli, commitAll, fixture, run, write } from './helpers.mjs';
 
 const detect = (repo) => boundaries.detect(readFacts(repo));
 const because = (repo) => detect(repo).because;

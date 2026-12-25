@@ -114,5 +114,5 @@ test('the command prints it, says nothing was sent, and refuses --json', (t) => 
   const json = cli(repo, 'status', '--share', '--json');
   assert.notEqual(json.status, 0);
   assert.match(json.stderr, /--share only applies to status, and not with --json/);
-  assert.notEqual(cli(repo, 'audit', '--share').status, 0);
+  assert.notEqual(cli(repo, 'suggest', '--share').status, 0);
 });

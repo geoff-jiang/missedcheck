@@ -73,32 +73,6 @@ function runsOnEveryBranch(events) {
     && (branches ? asList(branches).includes('**') && !branches.some((name) => name.startsWith('!')) : !tags && !tagsIgnore);
 }
 
-// Everything a workflow runs on pull requests, or undefined when part of it cannot be read.
-export function pullRequestCommands(text, scripts, anyEvent = false) {
-  let value;
-  try {
-    ({ value } = parse(text));
-  } catch {
-    return undefined;
-  }
-  const events = eventMap(value.on);
-  const onPullRequests = anyEvent || 'pull_request' in events || runsOnEveryBranch(events);
-  if (!onPullRequests && !('pull_request_target' in events)) return '';
-  // Unreadable pull_request_target workflows are almost always bots, such as a CLA check.
-  const unreadable = onPullRequests ? undefined : '';
-  const parts = [];
-  for (const job of Object.values(value.jobs ?? {})) {
-    if (typeof job?.uses === 'string') return unreadable;
-    for (const step of asList(job?.steps)) {
-      if (/^\.\//.test(step?.uses ?? '')) return unreadable;
-      const run = expandMatrix(typeof step?.run === 'string' ? step.run : '', job.strategy?.matrix);
-      if (run.split(/\n|&&|;/).some((line) => unreadRunner.test(line.trim())) || /\$\{\{\s*matrix\./.test(run)) return unreadable;
-      parts.push(step?.name ?? '', step?.uses ?? '', run, ...[...scriptsReachedBy(run, scripts)].flatMap((name) => [name, scripts[name]]));
-    }
-  }
-  return parts.join('\n');
-}
-
 export function eventMap(on) {
   if (typeof on === 'string') return { [on]: null };
   if (Array.isArray(on)) return Object.fromEntries(on.map((event) => [event, null]));

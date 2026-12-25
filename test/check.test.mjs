@@ -218,5 +218,5 @@ test('the command prints the lane, exits 0 or 3, and --json prints the same as d
   assert.equal(broken.stdout, '');
   assert.equal(cliWith(repo, {}, 'check').status, 1);
   assert.match(cliWith(repo, {}, 'check', '--pr', 'x').stderr, /check needs --pr <number>/);
-  assert.match(cliWith(repo, {}, 'audit', '--pr', '7').stderr, /--pr, --repo, --post and --ruleset only apply to check/);
+  assert.match(cliWith(repo, {}, 'status', '--pr', '7').stderr, /--pr, --repo, --post and --ruleset only apply to check/);
 });

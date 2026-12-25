@@ -29,7 +29,7 @@ test('a healthy repository: one recommended area, and none that only hold tests,
   assert.match(candidates, /- `tools`/);
   assert.match(section(text, 'Ask once'), /one-way doors.*I recommend `db\/migrations`/);
   assert.ok(text.split('\n').length < 150, `${text.split('\n').length} lines`);
-  assert.doesNotMatch(text.replace(/^- Say only what you saw.*\n/m, '').replace(/safe-migrations/g, ''), /protected|\bsafe\b|faster/);
+  assert.doesNotMatch(text.replace(/safe-migrations/g, ''), /protected|\bsafe\b|faster/);
 });
 
 test('every question has a recommendation, and a yes covers branches and pull requests but not merging', (t) => {
@@ -100,7 +100,7 @@ test('a repository with areas skips them, keeps what it has, and says which per-
 test('a teralyst.json in the old format is said, and not trusted', (t) => {
   const repo = healthy(t);
   squash(repo, 'Old (#4)', { 'teralyst.json': json({ level: 2, areas: [{ path: 'src', risk: 'money' }] }) }, 10);
-  assert.match(section(guide(repo), 'Where the repository stands'), /`teralyst.json` cannot be read: teralyst\.json: "level" is not read.*Rewrite it in step 5/);
+  assert.match(section(guide(repo), 'Where the repository stands'), /`teralyst.json` cannot be read: teralyst\.json: "level" was a setting of an older Teralyst.*Rewrite it in step 5/);
 });
 
 test('a private repository without rulesets, and one person, are told that the check only advises', (t) => {
