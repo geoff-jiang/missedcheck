@@ -53,6 +53,8 @@ export function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'teralyst-fixture-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   git(repo, 'init', '-q');
+  // Git tidies up in the background after a commit, which can write into the folder while it is being deleted.
+  git(repo, 'config', 'maintenance.auto', 'false');
   git(repo, 'config', 'user.name', 'Verification Fixture');
   git(repo, 'config', 'user.email', 'fixture@example.invalid');
   write(repo, 'AGENTS.md', '# Instructions\n\nRun npm test before you finish.\n');
