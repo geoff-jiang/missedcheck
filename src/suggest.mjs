@@ -55,9 +55,18 @@ export function choose(facts, list, all) {
   return { revision: facts.source.revision, suggestion: suggestion ?? null, results, notes, ...(unreadable && { unreadable }) };
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, all?: boolean, github?: any }} [options]
+ */
 export const suggest = (directory, { ref, all = false, github } = {}) => choose(readFacts(directory, { ref, github }), playbooks, all);
 
 // One playbook by name, for an agent that decides what files cannot show. Steps are included whenever the check could fill them in.
+/**
+ * @param {string} directory
+ * @param {string} name
+ * @param {{ ref?: string, github?: any }} [options]
+ */
 export function suggestOnly(directory, name, { ref, github } = {}) {
   const playbook = playbooks.find((each) => each.name === name);
   if (!playbook) throw new Error(`Unknown playbook. Choose one of: ${playbooks.map((each) => each.name).join(', ')}`);

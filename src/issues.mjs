@@ -144,12 +144,18 @@ export function openIssue(github, result) {
   return { opened: { number: issue.number, url: issue.html_url, title: made.title }, notes: decision.notes };
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any }} [options]
+ */
 export function openSuggestion(directory, { ref = 'HEAD', github } = {}) {
   const connection = github ?? connect(openRevision(directory, ref).root);
   const result = suggest(directory, { ref, all: true, github: connection });
   return { result, ...openIssue(connection, result) };
 }
 
+/** @param {{ opened?: { number: number, url: string }, notes: string[] }} done
+ * @param {string} [nothingToSuggest] */
 export function formatOpened({ opened, notes }, nothingToSuggest) {
   const lines = notes.map((note) => `- ${note}`).join('\n');
   return `${opened ? `Opened #${opened.number}: ${opened.url}` : 'Opened nothing.'}\n${lines ? `${lines}\n` : ''}${!opened && nothingToSuggest ? `\n${nothingToSuggest}` : ''}`;
@@ -169,6 +175,10 @@ export const pinned = (text, source, rest) => pinActions(text, source).replace(/
 
 // The weekly job. Tags are kept for the person reading the patch, and every action and Teralyst itself is pinned to a commit.
 // `pin` is the Teralyst commit to install, and by default the newest one on its default branch.
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, pin?: string, rest?: (path: string) => any }} [options]
+ */
 export function weeklyWorkflow(directory, { ref = 'HEAD', pin, rest = gh } = {}) {
   if (pin !== undefined && !sha.test(pin)) throw new NeedsChoice('--pin takes a full 40-character commit sha.');
   const source = openRevision(directory, ref);

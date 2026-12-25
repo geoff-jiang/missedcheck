@@ -90,7 +90,7 @@ function changesFrom(tokens, at) {
   const changes = [[]];
   let depth = 0;
   for (const token of tokens.slice(at)) {
-    depth += isPunct(token, '(') - isPunct(token, ')');
+    depth += Number(isPunct(token, '(')) - Number(isPunct(token, ')'));
     if (isPunct(token, ',') && !depth) changes.push([]);
     else changes.at(-1).push(token);
   }

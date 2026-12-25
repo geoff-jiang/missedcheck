@@ -31,6 +31,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
   });
 }
 
+/** @param {any} step */
 const run = ([name, [cmd, ...args]]) =>
   new Promise((resolve) => {
     const log = `${logs}/${name}.log`;

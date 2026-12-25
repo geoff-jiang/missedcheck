@@ -36,6 +36,7 @@ test('50 is the least that applies, and the form --max-warnings=N counts too', (
   assert.equal(detect(repoWith(t, { lint: 'eslint . --max-warnings=50' })).applies, true);
   assert.match(because(repoWith(t, { lint: 'eslint . --max-warnings 49' })), /^every lint command has a limit on warnings, and the highest is 49 \(the script `lint` in `package\.json`\), so no rule can have 50$/);
   assert.equal(detect(repoWith(t, { lint: 'eslint . --max-warnings 0' })).applies, false);
+  assert.match(because(repoWith(t, { lint: 'oxlint --deny-warnings' })), /^every lint command has a limit on warnings, and the highest is 0 /);
 });
 
 test('a limit of -1 is no limit, and a limit on one command does not cover another that has none', (t) => {

@@ -19,6 +19,10 @@ const version = () => {
   return /^\d+\.\d+\.\d+$/.test(text) ? text : 'unknown';
 };
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any, now?: number }} [options]
+ */
 export function readShare(directory, { ref = 'HEAD', github, now } = {}) {
   const facts = readFacts(directory, { ref, github });
   const options = { now };

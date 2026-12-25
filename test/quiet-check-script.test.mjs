@@ -21,7 +21,6 @@ function setup(t, steps) {
 
 const check = (dir, args = [], environment = {}) => run(dir, process.execPath, ['check.mjs', ...args], undefined, environment);
 const lines = (text) => text.split('\n').filter(Boolean);
-const printing = (text, code = 0) => `["step", [${node}, "-e", ${JSON.stringify(`process.stdout.write(${JSON.stringify(text)}); process.exit(${code})`)}]]`;
 
 test('every step passing gives one line and exit 0, and prints nothing from the tools', (t) => {
   const dir = setup(t, `["a", [${node}, "-e", "console.log('warning: noisy')"]],\n["b", [${node}, "-e", "0"]],`);

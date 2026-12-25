@@ -130,7 +130,7 @@ export default {
     });
     const first = merged && steps.findIndex(({ name }) => merged.some(({ kind }) => kind === name));
     const tasks = merged?.flatMap(({ text }) => merging[tool].script.exec(text)[1].split(','));
-    const single = merged && { name: tool, command: merging[tool].command(tasks), takesFiles: false };
+    const single = merged && { name: tool, command: merging[tool].command(tasks), quiet: false, takesFiles: false };
     const listed = merged ? steps.filter(({ name }) => !merged.some(({ kind }) => kind === name)) : steps;
     if (single) listed.splice(first, 0, single);
     const path = files.includes('scripts/check.mjs') ? 'scripts/quiet-check.mjs' : 'scripts/check.mjs';

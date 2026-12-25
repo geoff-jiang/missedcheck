@@ -23,7 +23,7 @@ const seedFile = /(?:^|\/)seeds?(?:\.[cm]?[jt]s|\.sql|\.rb|\.py)$|(?:^|\/)prisma
 const toolFiles = ['.nvmrc', '.node-version', '.tool-versions', 'mise.toml', '.python-version', '.ruby-version', '.go-version'];
 
 // Compose files use tags such as !reset, which are not an error.
-const quiet = { logLevel: 'error' };
+const quiet = /** @type {const} */ ({ logLevel: 'error' });
 const list = (items, most = 4) => `${items.slice(0, most).map((item) => code(item)).join(', ')}${items.length > most ? ` and ${items.length - most} more` : ''}`;
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stripComments = (text) => text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (part) => (part[0] === '"' ? part : '')).replace(/,(\s*[}\]])/g, '$1');
@@ -140,7 +140,7 @@ export default {
 
     const manager = hasPackage && !facts.manager.missing ? facts.manager : undefined;
     const scriptsOf = (pattern) => packages.flatMap(({ dir, manifest }) => Object.keys(manifest.scripts ?? {}).filter((name) => pattern.test(name)).map((name) => ({ name, dir, run: manager && runner(manager, name, dir === '.' ? undefined : manifest.name ?? dir) })));
-    const migrate = scriptsOf(/migrat|^db:push$|^prisma:deploy$|^db:deploy$/).sort((a, b) => /deploy/.test(b.name) - /deploy/.test(a.name));
+    const migrate = scriptsOf(/migrat|^db:push$|^prisma:deploy$|^db:deploy$/).sort((a, b) => Number(/deploy/.test(b.name)) - Number(/deploy/.test(a.name)));
     const seed = scriptsOf(/seed/).filter(({ name }) => !/clear|reset|test/.test(name));
     const seedFiles = files.filter((path) => seedFile.test(path) && isOwn(path) && !/(?:^|\/)(?:tests?|__tests__|e2e|fixtures?)\//.test(path));
     const dependencies = new Set(packages.flatMap(({ manifest }) => Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })));

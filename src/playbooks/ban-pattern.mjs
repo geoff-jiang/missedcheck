@@ -15,7 +15,6 @@ const command = { eslint: /(?:^|[\s;&|])eslint(?=\s|$)/, oxlint: /(?:^|[\s;&|])o
 const sourceFile = /\.(?:[cm]?[jt]sx?)$/;
 const notSource = /\.d\.ts$|[._-](?:test|spec)\.|\.config\.|(?:^|\/)(?:__tests__|tests?|e2e|spec|samples?)\//;
 
-const packageJson = (dir) => (dir === '.' ? 'package.json' : `${dir}/package.json`);
 const run = (manager, ...words) => [...(runner[manager] ?? runner.npm), ...words];
 
 // Which of the three linters the repository uses, with the file that shows it: a config file, a dependency, or a command in a script or workflow job.
@@ -175,7 +174,7 @@ export default {
     ];
   },
 
-  proof({ lint, source, place }) {
+  proof({ lint, source }) {
     return `On a new branch with everything committed, add the banned pattern to ${source ? code(source) : 'a source file'}. Run ${code(lint)}: expected a failure (a script that wraps the linter may exit with another number than 1), with the rule's id and the message that says what to use instead. Remove the pattern and run it again: expected exit 0. Do the same in the example test: ${code('lint-rules')} must fail with the rule off and pass with it on, which shows that the example can fail.`;
   },
 

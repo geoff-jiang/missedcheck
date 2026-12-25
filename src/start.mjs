@@ -55,6 +55,10 @@ function readCandidates(facts, options, rules) {
   return { list, recommended, doors, changed: paths.length > 0, stopped: stats.stopped };
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any, now?: number }} [options]
+ */
 export function readStart(directory, { ref = 'HEAD', github, now } = {}) {
   const facts = readFacts(directory, { ref, github });
   const options = { now };
@@ -162,6 +166,7 @@ function playbookSection({ playbooks: found, rules }) {
 
 export function formatStart(start) {
   const { revision, alone, instructions, enforced } = start;
+  /** @type {[string, string[]][]} */
   const sections = [
     ['Where the repository stands', standing(start)],
     ['Basics first', basicsSection(start)],

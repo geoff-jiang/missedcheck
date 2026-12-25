@@ -157,7 +157,7 @@ test('every way to cheat with proof ends in missing', () => {
 
 test('every page of files, commits, reviews and artifacts is read', () => {
   const area = 'apps/web/src/settings';
-  const files = [...Array.from({ length: 250 }, (_, index) => file(`docs/${index}.png`, 0, { patch: undefined }))];
+  const files = Array.from({ length: 250 }, (_, index) => file(`docs/${index}.png`, 0, { patch: undefined }));
   const long = check({ files: [...files, ...settings.map((each) => ({ ...each, filename: `${area}/last.tsx` }))] });
   assert.equal(long.result.lane, 'proof');
   assert.equal(long.github.requests.filter((path) => path.includes('/files?')).length, 3);

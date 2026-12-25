@@ -29,6 +29,10 @@ function nextStep({ map, areas, moves, adopted, eligibility: bars }) {
   return null;
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any, now?: number }} [options]
+ */
 export function readStatus(directory, { ref = 'HEAD', github, now } = {}) {
   const facts = readFacts(directory, { ref, github });
   const options = { now };
@@ -114,6 +118,7 @@ function sayNext(next) {
 }
 
 const sections = ({ map, merged, areas, moves, suggestions: advice, adopted, approval, eligibility: bars, next }) => {
+  /** @type {[string, string[]][]} */
   const out = [['Map', formatMap(map)], ['Merged changes', formatMerged(merged)], ['Areas', formatAreas(areas)]];
   out.push(['Suggestions', advice.missing ? [unknown({ missing: plain(advice.missing) })] : [`${advice.accepted} accepted, ${advice.declined} declined, ${advice.open} open, of the issues Teralyst opened.`]]);
   out.push(['Improvements after 30 days', adopted.missing ? [unknown({ missing: plain(adopted.missing) })] : adopted.entries.length ? adopted.entries.map((entry) => {
