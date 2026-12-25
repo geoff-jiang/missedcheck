@@ -33,7 +33,8 @@ function commandsIn(packages, workflows) {
   const jobs = workflows.flatMap(({ path, jobs: list }) => list.flatMap(({ commands }) => commands.map((text) => ({ text, dir: '.', where: code(path) }))));
   return [...scripts, ...jobs].flatMap((source) => source.text.split(separators).map((segment) => {
     const [, env, tool, rest] = invocation.exec(segment.trim()) ?? [];
-    const limit = /--max-warnings(?:=|\s+)(-?\d+)/.exec(segment)?.[1];
+    // Oxlint's --deny-warnings fails on the first one.
+    const limit = /--deny-warnings\b/.test(segment) ? '0' : /--max-warnings(?:=|\s+)(-?\d+)/.exec(segment)?.[1];
     return { ...source, whole: source.text, env, tool, rest, limit: limit === undefined || Number(limit) < 0 ? undefined : Number(limit) };
   }));
 }

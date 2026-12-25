@@ -26,4 +26,5 @@ import stopHiddenFlakes from './stop-hidden-flakes.mjs';
 //   proof(fill), undo(fill)   string
 // Text from the repository or GitHub goes through code() or plain() from src/markdown.mjs before it is printed.
 // In the order they are suggested.
+/** @type {{ name: string, title: string, cost: string, after: string[], detect: (facts: any) => any, steps: (fill: any) => string[], proof: (fill: any) => string, undo: (fill: any) => string }[]} */
 export const playbooks = [requireChecks, checkInstructions, guardOneWayDoors, stopHiddenFlakes, protectTheTests, fixNeedsFailingTest, freezeOldProblems, banPattern, quietCheck, oneCommandSetup, showYourWork, boundaries, safeMigrations, dependencyWait, checkBeforeFinishing, noNewAny, smallerPrs];

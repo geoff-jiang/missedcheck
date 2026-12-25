@@ -227,6 +227,10 @@ function readWeakenings({ root, revision }) {
 
 // What can be read about a revision, each fact only when first asked for and then once.
 // Anything that cannot be read is { missing: 'reason' }. A stand-in for GitHub can be passed as `github`.
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any }} [options]
+ */
 export function readFacts(directory, { ref = 'HEAD', github } = {}) {
   const opened = openRevision(directory, ref);
   const source = { ...opened, grep: (pattern, ...pathspecs) => grep(opened, pattern, pathspecs), readAll: (paths) => readAll(opened, paths) };

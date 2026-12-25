@@ -75,6 +75,10 @@ function readGitHub(facts) {
   return found;
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, github?: any }} [options]
+ */
 export function readRemove(directory, { ref = 'HEAD', github } = {}) {
   const facts = readFacts(directory, { ref, github });
   const { files, read } = facts.source;

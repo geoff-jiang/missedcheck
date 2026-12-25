@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 const testFile = /(?:^|\/)(?:__tests__|[Tt]ests?|[Ss]pecs?|e2e)\/|[._-](?:test|spec)\.[^/]+$|(?:^|\/)test_[^/]*\.py$|[a-z](?:Tests?|IT)\.(?:java|kt|cs|scala)$|_test\.(?:go|py|rb|exs?|rs)$/;
 
 // Skipping and silencing, as the text of a line. `.skip.each(` and `.skip (` count as `.skip(`.
+/** @type {[string, RegExp, string?][]} */
 const silencers = [
   ["`.skip(`", /\.skip(?:\.\w+)*\s*\(/g, "Fix the test or the code. For a bug you know about, mark the test as expected to fail (test.fails in Vitest, test.fail in Playwright, test.failing in Jest): it still runs, and goes red once the bug is fixed."],
   ["`.only(`", /\.only(?:\.\w+)*\s*\(/g, "Remove it. The runner skips every other test while one is marked."],
@@ -171,6 +172,11 @@ function limitsLowered(patch) {
 
 // What the script reports: the skips, tests and limits above, and added suppressions, and edits to workflows or to this script.
 // `own` is the path of this script in the repository, when it is in it.
+/**
+ * @param {any[]} files
+ * @param {any} tree
+ * @param {{ own?: string }} [options]
+ */
 export function findings(files, tree, { own } = {}) {
   const found = [];
   const note = (finding) => {

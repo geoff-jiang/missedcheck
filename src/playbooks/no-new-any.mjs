@@ -134,7 +134,6 @@ function pickSource(files) {
   return own.find((path) => /(?:^|\/)(?:src|app|lib)\//.test(path)) ?? own.find((path) => path.includes('/')) ?? own[0];
 }
 
-const list = (items) => items.map((item) => code(item)).join(', ');
 
 export default {
   name: 'no-new-any',
@@ -204,7 +203,7 @@ export default {
     return { applies: true, why, key: `${byAny ? 'any' : ''}${byAny && loose.length ? '-' : ''}${loose.length ? 'strict' : ''}`, fill };
   },
 
-  steps({ manager, berry, tool, config, defaultConfig: fresh, ruleOn, ruleUnknown, lint, typecheck, source, typescriptEslint, schema, packages, done, checker, instructions }) {
+  steps({ manager, berry, tool, config, defaultConfig: fresh, ruleOn, ruleUnknown, lint, typecheck, typescriptEslint, schema, packages, done, checker, instructions }) {
     const where = config ? code(config) : `${code(fresh ?? 'the linter config')}, which does not exist yet`;
     const instead = `use ${code('unknown')} and narrow it${schema ? `, or parse it with ${code(schema)}, which is already installed` : ', or parse it with a schema library'}`;
     const tsc = run(manager, 'tsc').join(' ');

@@ -30,6 +30,7 @@ const hasProofName = (body) => unwrap(body).includes('teralyst-proof-');
 // A deploy preview (Vercel, Netlify, Cloudflare Pages) does not count: it is a place to look, and a link does not say that anyone looked or at what.
 // Neither does a Playwright report uploaded for the whole suite. It shows the suite, not what this pull request changed.
 // Visual diff services do: each pull request gets screenshots of its own change.
+/** @type {[string, RegExp][]} */
 const visualDiff = [['Chromatic', /chromatic|chromaui/i], ['Argos', /argos/i], ['Percy', /\bpercy\b|@percy\//i], ['Lost Pixel', /lost-?pixel/i], ['Applitools', /applitools/i], ['Happo', /happo/i], ['reg-suit', /reg-suit/i]];
 const visualConfig = /(?:^|\/)\.?(?:chromatic|argos|percy|lost-?pixel|applitools|happo)[\w.-]*\.(?:ya?ml|json|[cm]?[jt]s)$/i;
 const asList = (value) => (Array.isArray(value) ? value : []);

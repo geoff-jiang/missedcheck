@@ -34,6 +34,11 @@ function gateFor(file, jobs, taken) {
 }
 
 // `integrationId` ties each check to the app that must report it, such as 15368 for GitHub Actions.
+/**
+ * @param {string} branch
+ * @param {string[]} contexts
+ * @param {{ name?: string, integrationId?: number }} [options]
+ */
 export function ruleset(branch, contexts, { name = 'Require checks', integrationId } = {}) {
   return {
     name,

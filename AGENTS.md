@@ -1,3 +1,13 @@
+## Checks
+
+While editing, run `npm run check` (lint and types, a few seconds) and the test file you touched:
+`node --test test/<name>.test.mjs`. CI runs the full suite in about a minute. On a laptop it takes
+several times as long.
+
+## Review
+
+When you review a change, read `CODING_STANDARDS.md`.
+
 ## Agent skills
 
 ### Issue tracker

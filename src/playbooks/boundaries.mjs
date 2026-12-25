@@ -316,7 +316,7 @@ export default {
     return `Plant one forbidden import. Create ${code(path)} with one line:\n${indent(block(`printf '%s\\n' ${/^[\w ./@:';-]+$/.test(line) ? `"${line}"` : shell(line)} > ${shell(path)}`, 'sh'))}\n   Run ${code(check)}. Expected: a non-zero exit, and the output names both files and the rule${route === 'nx' ? ` (${code('@nx/enforce-module-boundaries')})` : `, ${code(rule.name)}, with its comment under it`}. Delete ${code(path)} and run it again: expected exit 0. To test CI as well, commit the planted file on a branch and open a draft pull request: the job must fail. Close it and delete the branch.`;
   },
 
-  undo({ manager, route, present, config, rule, check, ci, instructions }) {
+  undo({ manager, route, present, config, check, ci, instructions }) {
     const run = runScript[manager];
     if (route === 'nx') return `Remove the ${code('@nx/enforce-module-boundaries')} entry you added and the two tags, run ${code(`${execute[manager]} eslint --prune-suppressions`)} if you froze the breaks, and delete the lines added to ${code(instructions)}. Nothing else is left.`;
     return `Delete ${code('.dependency-cruiser-known-violations.json')} and ${config ? `the rule and the ${code('baseline')} line from ${code(config)}` : code('.dependency-cruiser.cjs')}. Remove the ${code('boundaries')} script from package.json${check ? `, and ${code(`&& ${run} boundaries`)} from ${code(check)}` : ''}${ci ? `, and the step in ${code(ci.path)}` : ''}, and the lines added to ${code(instructions)}.${present ? '' : ` Then ${code(`${removeCommand[manager]} dependency-cruiser`)}.`} ${code('dependency-cruiser')} keeps a cache in ${code('node_modules/.cache')}, which is not in git. Nothing else is left.`;

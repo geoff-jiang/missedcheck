@@ -8,6 +8,7 @@
     { "playbook": "require-checks", "area": "src", "provenBy": "https://github.com/geoff-jiang/teralyst/actions/runs/51823055308" }
   ],
   "skipped": [
-    { "playbook": "dependency-wait", "reason": "Two dependencies, both pinned to exact versions" }
+    { "playbook": "dependency-wait", "reason": "Few dependencies, all pinned to exact versions" },
+    { "playbook": "no-new-any", "reason": "Plain JavaScript. The type check reads it with strict off, and strict reports about 2,500 errors" }
   ]
 }

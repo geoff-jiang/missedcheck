@@ -38,8 +38,9 @@ const whole = (value, what) => {
 };
 
 // The pull requests an event is about, each { number, head }, with the head only when they were listed. A pull request of a fork has no link from a workflow_run, so those are found by head repository and commit.
+/** @returns {{ number: number, head?: string }[]} */
 function targets({ owner, name, rest }, eventName, event, branch) {
-  const open = (wanted = () => true) => readPages(rest, `repos/${owner}/${name}/pulls?state=open&base=${encodeURIComponent(branch)}`).filter(wanted).map(({ number, head }) => ({ number, head: head?.sha }));
+  const open = (wanted = (_pull) => true) => readPages(rest, `repos/${owner}/${name}/pulls?state=open&base=${encodeURIComponent(branch)}`).filter(wanted).map(({ number, head }) => ({ number, head: head?.sha }));
   switch (eventName) {
     case 'pull_request_target':
       // Editing a title or a description changes nothing that is checked. Changing the target does.
@@ -72,7 +73,7 @@ function enforcement(github, branch) {
   return notes;
 }
 
-export function postLane(github, { eventName, event, runUrl, summary = () => {} }) {
+export function postLane(github, { eventName, event, runUrl, summary = (_text) => {} }) {
   const { owner, name, rest } = github;
   const repo = `repos/${owner}/${name}`;
   const status = (sha, state, description) => rest(`${repo}/statuses/${sha}`, '--method', 'POST', '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : []));

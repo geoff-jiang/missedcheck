@@ -203,12 +203,12 @@ const count = (input) => run(process.cwd(), process.execPath, [script, '--count'
 const eslintReport = [{ filePath: '/x/a.js', messages: [...Array(50).fill({ ruleId: 'no-var', severity: 1 }), { ruleId: 'eqeqeq', severity: 1 }, { ruleId: 'no-undef', severity: 2 }, { ruleId: null, severity: 2 }] }, { filePath: '/x/b.js', messages: [] }];
 const oxlintReport = { diagnostics: [...Array(60).fill({ code: 'react(set-state-in-effect)', severity: 'warning' }), { code: 'eslint(no-var)', severity: 'error' }, { code: 'eslint(eqeqeq)', severity: 'warning' }], number_of_files: 9 };
 
-test('--count lists warnings per rule from an ESLint or an Oxlint report, errors left out', (t) => {
+test('--count lists warnings per rule from an ESLint or an Oxlint report, errors left out', () => {
   assert.equal(count(JSON.stringify(eslintReport)).stdout, '    50  no-var\n     1  eqeqeq\n\n1 rule has 50 or more warnings.\n');
   assert.equal(count(JSON.stringify(oxlintReport, null, 2)).stdout, '    60  react(set-state-in-effect)\n     1  eslint(eqeqeq)\n\n1 rule has 50 or more warnings.\n');
 });
 
-test('--count tells the agent to stop when no rule has 50 warnings', (t) => {
+test('--count tells the agent to stop when no rule has 50 warnings', () => {
   const result = count(JSON.stringify([{ messages: [...Array(49).fill({ ruleId: 'no-var', severity: 1 }), { ruleId: 'eqeqeq', severity: 1 }] }]));
   assert.equal(result.status, 0);
   assert.match(result.stdout, /\n\n50 warnings, and no rule has 50 or more\. Stop here\.\n$/);

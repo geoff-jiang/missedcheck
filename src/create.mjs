@@ -102,6 +102,10 @@ export const publishesWorkflows = ({ files, read }, { files: published, private:
 
 export const patchFor = (path, text) => createTwoFilesPatch('/dev/null', `b/${path}`, '', text, '', '', { headerOptions: FILE_HEADERS_ONLY });
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, noOtherTests?: boolean, before?: string[], run?: string[] }} [options]
+ */
 export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = false, before, run } = {}) {
   const { revision, workflows } = audit(directory, ref);
   const source = openRevision(directory, revision);

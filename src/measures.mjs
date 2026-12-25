@@ -47,6 +47,8 @@ const need = (fact) => {
 };
 
 const cache = new WeakMap();
+/** @param {any} facts
+ * @param {{ now?: number, limits?: Partial<typeof limits> }} [options] */
 function state(facts, { now = Date.now(), limits: more } = {}) {
   if (!cache.has(facts)) cache.set(facts, { now, limits: { ...limits, ...more }, memo: new Map() });
   return cache.get(facts);

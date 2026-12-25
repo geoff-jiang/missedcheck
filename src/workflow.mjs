@@ -101,6 +101,7 @@ function testJobNames(jobs, ids) {
 }
 
 export function inspectWorkflow(text, scripts) {
+  /** @type {any} */
   const result = { status: 'no-tests', events: [], tests: [], unreadCommands: [], reasons: [] };
   let value;
   try {
@@ -186,18 +187,20 @@ export function inspectWorkflow(text, scripts) {
 }
 
 function insertTrigger(text, document) {
+  /** @type {any} */
   const on = document.get('on', true);
   if (isScalar(on)) return splice(text, on.range[0], on.range[1], `[${text.slice(...on.range)}, pull_request]`);
   if (isSeq(on) && on.flow) {
-    const end = on.items.at(-1).range[1];
+    const end = /** @type {any} */ (on.items.at(-1)).range[1];
     return splice(text, end, end, ', pull_request');
   }
   if (isSeq(on)) {
-    const dash = text.lastIndexOf('-', on.items[0].range[0]);
+    const dash = text.lastIndexOf('-', /** @type {any} */ (on.items[0]).range[0]);
     return splice(text, dash, dash, `- pull_request${newline(text)}${indentAt(text, dash)}`);
   }
   if (!isMap(on)) return text;
 
+  /** @type {any} */
   const push = on.items.find((pair) => String(pair.key) === 'push');
   const start = push.key.range[0];
   if (on.flow) return splice(text, start, start, 'pull_request: null, ');

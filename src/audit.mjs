@@ -129,6 +129,10 @@ function choose({ workflows, patchCandidates }, requested) {
   throw new NeedsChoice('No push workflow running a package test script was found, so there is nothing to extend. If nothing tests pull requests, "patch --create" writes a new workflow.');
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, workflow?: string }} [options]
+ */
 export function createPatch(directory, { ref = 'HEAD', workflow } = {}) {
   const report = audit(directory, ref);
   const path = choose(report, workflow);

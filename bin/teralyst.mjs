@@ -59,7 +59,7 @@ Exit codes: 0 done, 1 error, 2 a maintainer decision is needed, 3 check found so
 `;
 
 function main() {
-  const options = {
+  const options = /** @type {const} */ ({
     ref: { type: 'string' },
     workflow: { type: 'string' },
     create: { type: 'boolean' },
@@ -80,9 +80,10 @@ function main() {
     json: { type: 'boolean' },
     share: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
-  };
+  });
   // "suggest --workflow" is a switch, and "patch --workflow <path>" takes a path.
   const suggesting = ['suggest', 'check'].includes(parseArgs({ allowPositionals: true, strict: false, options }).positionals[0]);
+  /** @type {{ values: Record<string, any>, positionals: string[] }} */
   const { values, positionals } = parseArgs({ allowPositionals: true, options: suggesting ? { ...options, workflow: { type: 'boolean' } } : options });
   if (values.help) return process.stdout.write(usage);
   const [command, ...rest] = positionals;

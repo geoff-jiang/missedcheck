@@ -162,5 +162,5 @@ test('as a module: the text of a tsconfig and where strict stands', () => {
   assert.deepEqual(strictness((name) => files[name], 'a.json'), { strict: true, off: ['noImplicitAny'], unread: [] });
   assert.deepEqual(strictness(() => '{"extends":"pkg"}', 'a.json'), { strict: false, off: [], unread: ['pkg'] });
   assert.throws(() => strictness(() => undefined, 'a.json'), /a\.json cannot be read/);
-  assert.throws(() => strictness((name) => json({ extends: './a.json' }), 'a.json'), /extends itself/);
+  assert.throws(() => strictness(() => json({ extends: './a.json' }), 'a.json'), /extends itself/);
 });

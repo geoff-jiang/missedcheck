@@ -18,6 +18,7 @@ const reversal = /\b(?:without|until|unless|before|forget|skip)\b/i;
 
 const runScript = { npm: 'npm run', pnpm: 'pnpm run', yarn: 'yarn run', bun: 'bun run' };
 const runBinary = { npm: 'npx --no-install', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx --no-install' };
+/** @type {[string, string, RegExp?][]} */
 const linters = [
   ['@biomejs/biome', 'biome check --no-errors-on-unmatched --files-ignore-unknown=true'],
   ['oxlint', 'oxlint --no-error-on-unmatched-pattern'],
@@ -28,6 +29,7 @@ const linters = [
 const formatters = [['@biomejs/biome', 'biome check --write'], ['oxfmt', 'oxfmt'], ['prettier', 'prettier --write']];
 
 export function availableCommands({ files, read }, scripts, manager) {
+  /** @type {{ name: string, command: string, source: string, recipe?: string }[]} */
   const commands = Object.keys(scripts).map((name) => ({ name, command: `${runScript[manager]} ${name}`, source: 'package.json' }));
   for (const [path, runner] of [['justfile', 'just'], ['Justfile', 'just'], ['Makefile', 'make']]) {
     if (!files.includes(path)) continue;
@@ -70,7 +72,7 @@ export function recommendHooks(source, manifest) {
       if (option.prohibitedIn) skipped.push({ command: option.command, reason: `${option.prohibitedIn} says not to run it` });
       return !option.prohibitedIn;
     })
-    .sort((a, b) => Boolean(b.recommended) - Boolean(a.recommended)
+    .sort((a, b) => Number(Boolean(b.recommended)) - Number(Boolean(a.recommended))
       || aggregateNames.indexOf(a.name) - aggregateNames.indexOf(b.name))
     .map(({ command, source: definedIn, where, recommended }) => ({
       commands: [command],
@@ -92,6 +94,7 @@ export function recommendHooks(source, manifest) {
 
 const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
+/** @param {{ finish: { commands: string[] }[], edit?: { command: string } }} recommended */
 export function hookCommandLine({ finish: [best], edit }) {
   if (!best) return undefined;
   return [`${command} hook`, ...best.commands.map((check) => `--finish ${quote(check)}`), ...(edit ? [`--edit ${quote(edit.command)}`] : [])].join(' ');
@@ -157,6 +160,10 @@ function hookScript({ finish, edit }) {
     .replace("const editCommand = '';", () => `const editCommand = ${JSON.stringify(edit ?? '')};`);
 }
 
+/**
+ * @param {string} directory
+ * @param {{ ref?: string, finish?: string[], edit?: string, keepExisting?: boolean }} [options]
+ */
 export function createHookPatch(directory, { ref = 'HEAD', finish = [], edit, keepExisting = false } = {}) {
   const source = openRevision(directory, ref);
   if (!finish.length || [...finish, edit ?? 'none'].some((command) => !command.trim())) {
