@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const binary = fileURLToPath(new URL('../bin/missedcheck.mjs', import.meta.url));
+const binary = fileURLToPath(new URL('../bin/teralyst.mjs', import.meta.url));
 export const workflow = '.github/workflows/check.yml';
 export const testWorkflow = `name: Check
 on:
@@ -49,7 +49,7 @@ export function write(repo, path, text) {
 }
 
 export function fixture(t) {
-  const repo = mkdtempSync(join(tmpdir(), 'missedcheck-fixture-'));
+  const repo = mkdtempSync(join(tmpdir(), 'teralyst-fixture-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   git(repo, 'init', '-q');
   git(repo, 'config', 'user.name', 'Verification Fixture');

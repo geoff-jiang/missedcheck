@@ -8,9 +8,9 @@ import { formatAdvice, formatAudit } from '../src/format.mjs';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 
-const usage = `Usage: missedcheck <command> [checkout] [options]
+const usage = `Usage: teralyst <command> [checkout] [options]
 
-Tell your coding agent: "Run missedcheck start and walk me through it."
+Tell your coding agent: "Run teralyst start and walk me through it."
 
 Commands:
   start    Print a guide for your coding agent, based on what this repository is missing

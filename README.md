@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# missedcheck
+# Teralyst
 
 Makes your repo safer for coding agents, with your own agent as the guide.
 
@@ -35,7 +35,7 @@ and the setup took 2 to 7 minutes.
 
 ## See where you stand
 
-`missedcheck status` reads your repo and changes nothing. It never guesses: what it can't
+`teralyst status` reads your repo and changes nothing. It never guesses: what it can't
 check is "unknown". Merge rules are read with the [GitHub CLI](https://cli.github.com).
 
 ```text
@@ -46,10 +46,10 @@ SAFETY: not protected yet
   FAIL     A failing check blocks merging: main requires no checks
 
 NEXT: Claude runs your checks before finishing
-  missedcheck hook --finish 'npm run verify' > hook.patch
+  teralyst hook --finish 'npm run verify' > hook.patch
 ```
 
-Run it again as the project grows. Your choices are kept in `missedcheck.json`, so it can list
+Run it again as the project grows. Your choices are kept in `teralyst.json`, so it can list
 new folders without tests and risky areas that changed a lot.
 
 It also finds instructions Claude never sees. A `CLAUDE.md` at the root
@@ -89,15 +89,15 @@ npm install --global github:geoff-jiang/missedcheck
 Then, in the repo you want to check:
 
 ```sh
-missedcheck audit                  # what checks, hooks, and instructions exist
-missedcheck patch > upgrade.patch  # propose the change
+teralyst audit                  # what checks, hooks, and instructions exist
+teralyst patch > upgrade.patch  # propose the change
 git apply --check upgrade.patch && git apply upgrade.patch
 ```
 
 If no workflow tests pull requests at all, write one:
 
 ```sh
-missedcheck patch --create > tests.patch
+teralyst patch --create > tests.patch
 ```
 
 It uses your package manager and your `test` script. First it looks at the checks on
@@ -113,7 +113,7 @@ the tests don't pass for a new contributor either.
 If `audit` lists checks that pull requests skip, make sure they pass today, then add them:
 
 ```sh
-missedcheck patch --create --run lint --run typecheck > checks.patch
+teralyst patch --create --run lint --run typecheck > checks.patch
 ```
 
 It stays silent when it can't read everything your workflows run, for example Turborepo
@@ -128,7 +128,7 @@ the audit says so.
 from, and prints the command to paste. For example:
 
 ```sh
-missedcheck hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
+teralyst hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
 git apply hook.patch
 ```
 
@@ -154,7 +154,7 @@ Claude Code in the repo. macOS and Linux only.
 ### Find checks worth adding
 
 ```sh
-missedcheck history > history.md
+teralyst history > history.md
 ```
 
 Collects written rules, repeated fixes, reverts, and review comments, with
@@ -170,7 +170,7 @@ The other commands read committed files only. The CLI never edits the checkout o
 
 `patch` exits with code 2 when it needs a decision, for example when a workflow
 uses secrets or two workflows qualify. Pass `--workflow <path>` to decide. To get
-help from your coding agent first, share the output of `missedcheck advice`.
+help from your coding agent first, share the output of `teralyst advice`.
 It contains file paths, job names, and the first words of commands, but no other file contents.
 
 ## Develop

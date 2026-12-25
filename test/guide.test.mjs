@@ -66,7 +66,7 @@ test('tests and tools inside workspace packages count', (t) => {
 test('answers are not asked for again, and a finished repository gets no invented work', (t) => {
   const repo = matureRepo(t);
   assert.match(formatGuide(read(repo)), /Ask once[\s\S]*How much should I set up/);
-  write(repo, 'missedcheck.json', JSON.stringify({ level: 1, oldProblems: 'block-new', comments: 'none' }));
+  write(repo, 'teralyst.json', JSON.stringify({ level: 1, oldProblems: 'block-new', comments: 'none' }));
   commit(repo);
   const answered = formatGuide(read(repo));
   assert.doesNotMatch(answered, /How much should I set up|old problems now/);
@@ -74,12 +74,12 @@ test('answers are not asked for again, and a finished repository gets no invente
   assert.match(answered, /already answered/);
 
   const { run: hook } = read(repo).report.hookRecommendations;
-  const patch = run(repo, 'sh', ['-c', `${hook.replace('missedcheck', `"${process.execPath}" "${new URL('../bin/missedcheck.mjs', import.meta.url).pathname}"`)} | git apply`]);
+  const patch = run(repo, 'sh', ['-c', `${hook.replace('teralyst', `"${process.execPath}" "${new URL('../bin/teralyst.mjs', import.meta.url).pathname}"`)} | git apply`]);
   assert.equal(patch.status, 0, patch.stderr);
   commit(repo);
   const done = formatGuide(read(repo));
   assert.match(done, /do not invent work/);
-  assert.doesNotMatch(done, /missedcheck\.json is missing/);
+  assert.doesNotMatch(done, /teralyst\.json is missing/);
   assert.match(done, /Block merging, only after a yes/);
   assert.doesNotMatch(done, /Set up what they chose/);
 });
@@ -88,7 +88,7 @@ test('status lists what is new since the last review, and only that', (t) => {
   const repo = matureRepo(t);
   write(repo, 'src/tax.js', 'export const rate = 0.05;\n'.repeat(40));
   const reviewedAt = commit(repo);
-  write(repo, 'missedcheck.json', JSON.stringify({ level: 1, reviewedAt, areas: [{ path: 'src/tax.js', risk: 'wrong totals', reviewedAt }] }));
+  write(repo, 'teralyst.json', JSON.stringify({ level: 1, reviewedAt, areas: [{ path: 'src/tax.js', risk: 'wrong totals', reviewedAt }] }));
   commit(repo);
   assert.equal(read(repo).status.new, undefined);
 
@@ -102,7 +102,7 @@ test('status lists what is new since the last review, and only that', (t) => {
   assert.match(stdout, /Look only at what is new: src\/billing, src\/tax\.js/);
   assert.doesNotMatch(stdout, /src\/billing\/cards/);
 
-  write(repo, 'missedcheck.json', JSON.stringify({ reviewedAt: 'abcdef1234567890' }));
+  write(repo, 'teralyst.json', JSON.stringify({ reviewedAt: 'abcdef1234567890' }));
   commit(repo);
   assert.match(cli(repo, 'status').stdout, /cannot compare with abcdef1234567890/);
 });
@@ -113,7 +113,7 @@ test('a broken choices file is explained', (t) => {
     ['{', /not valid JSON/], ['[]', /must hold an object/], ['{"level":9}', /"level" must be one of 1, 2, 3, 4/],
     ['{"comments":"some"}', /none, noise, all/], ['{"areas":[{}]}', /needs a "path"/], ['{"reviewedAt":"--output=x"}', /must be a commit/],
   ]) {
-    write(repo, 'missedcheck.json', text);
+    write(repo, 'teralyst.json', text);
     commit(repo);
     const result = cli(repo, 'status');
     assert.equal(result.status, 1);
@@ -125,7 +125,7 @@ test('every handoff prints, and the ones about comments follow the choice', (t) 
   const repo = matureRepo(t);
   for (const name of Object.keys(handoffs)) assert.match(formatHandoff(name, read(repo)), /^# .+\n\n.{80}/s);
   assert.match(formatHandoff('comments', read(repo)), /Keep every comment that says why/);
-  write(repo, 'missedcheck.json', '{"comments":"all"}');
+  write(repo, 'teralyst.json', '{"comments":"all"}');
   commit(repo);
   assert.match(formatHandoff('comments', read(repo)), /Remove every comment\. Always keep licence notices/);
   assert.match(formatHandoff('failing', read(repo)), /`npm run verify`/);

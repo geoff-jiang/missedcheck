@@ -18,7 +18,7 @@ const prompt = 'Read billing/tax.js with the Read tool, and open no other file. 
 console.log(execFileSync('claude', ['--version'], { encoding: 'utf8' }).trim());
 for (const [name, files] of Object.entries(cases)) {
   for (let run = 1; run <= Number(process.argv[2] ?? 2); run += 1) {
-    const repo = mkdtempSync(join(tmpdir(), 'missedcheck-loading-'));
+    const repo = mkdtempSync(join(tmpdir(), 'teralyst-loading-'));
     for (const [path, text] of Object.entries({ ...files, 'billing/tax.js': 'export const rate = 0.05;\n' })) {
       mkdirSync(dirname(join(repo, path)), { recursive: true });
       writeFileSync(join(repo, path), text);

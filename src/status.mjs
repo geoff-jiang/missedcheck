@@ -61,8 +61,8 @@ function finishHook({ files, read }, { hookRecommendations }) {
   }
   if (settings.disableAllHooks) return fail(name, '.claude/settings.json turns all hooks off', 'Remove "disableAllHooks" from .claude/settings.json.');
   const commands = [settings.hooks?.Stop ?? []].flat().flatMap((group) => group?.hooks ?? []).map(({ command }) => command ?? '');
-  if (commands.some((command) => command.includes('.claude/hooks/missedcheck.mjs'))) {
-    return files.includes('.claude/hooks/missedcheck.mjs') ? pass(name, 'the missedcheck hook is installed')
+  if (commands.some((command) => command.includes('.claude/hooks/teralyst.mjs'))) {
+    return files.includes('.claude/hooks/teralyst.mjs') ? pass(name, 'the teralyst hook is installed')
       : fail(name, 'the settings point to a hook script that is not committed', fix);
   }
   return commands.length ? unknown(name, 'another finish hook exists, and this tool cannot tell whether it blocks', 'Make a check fail, ask Claude to finish, and see whether it is sent back.')

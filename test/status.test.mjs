@@ -18,8 +18,8 @@ function protectedRepo(t) {
   const repo = fixture(t);
   write(repo, workflow, onPullRequests);
   write(repo, '.nvmrc', '24\n');
-  write(repo, '.claude/hooks/missedcheck.mjs', '');
-  write(repo, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR"/.claude/hooks/missedcheck.mjs finish' }] }] } }));
+  write(repo, '.claude/hooks/teralyst.mjs', '');
+  write(repo, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR"/.claude/hooks/teralyst.mjs finish' }] }] } }));
   commit(repo);
   return repo;
 }
