@@ -1,0 +1,10 @@
+{
+  "areas": [
+    { "path": "src", "lane": "person" }
+  ],
+  "sizeLimit": 400,
+  "oneWayDoors": [],
+  "adopted": [
+    { "playbook": "require-checks", "area": "src", "provenBy": "https://github.com/geoff-jiang/teralyst/actions/runs/51823055308" }
+  ]
+}
