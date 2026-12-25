@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { parse } from 'yaml';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
-import { connect, readPullRequests, readRequired } from './github.mjs';
+import { connect, readOwnerReview, readPullRequests, readRequired } from './github.mjs';
 import { plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
@@ -179,6 +179,7 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
     get workflows() { return workflows(); },
     commits: lazy(() => readCommits(source)),
     required: needGitHub((connection) => readRequired(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
+    ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
   };
 }

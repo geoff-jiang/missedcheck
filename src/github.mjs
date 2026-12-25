@@ -25,6 +25,31 @@ export function readRequired(rest, { owner, name }, branch) {
   }
 }
 
+// { branch, required, reviews }: whether a rule on the branch requires code owner review, and whether any rule requires reviews at all.
+// { unavailable } when this plan has no rules for a private repository. Throws when GitHub refuses a call, or when
+// classic branch protection may exist that only an admin can read.
+export function readOwnerReview(rest, { owner, name }, branch) {
+  const path = `repos/${owner}/${name}`;
+  const ref = encodeURIComponent(branch);
+  let all;
+  try {
+    all = rest(`${path}/rules/branches/${ref}`);
+  } catch (error) {
+    if (/upgrade to github/i.test(error.message)) return { unavailable: true, branch };
+    throw error;
+  }
+  const rules = all.filter(({ type }) => type === 'pull_request').map(({ parameters }) => parameters);
+  let classic;
+  try {
+    classic = rest(`${path}/branches/${ref}/protection`).required_pull_request_reviews;
+  } catch (error) {
+    // 404 means both "not protected" and "you may not look", and rules mark a branch as protected too.
+    if (!/HTTP (?:403|404)/.test(error.message)) throw error;
+    if (!all.length && rest(`${path}/branches/${ref}`).protected) throw new Error('the branch is protected, but only an admin can read how');
+  }
+  return { branch, required: [...rules, classic ?? {}].some((rule) => rule.require_code_owner_review || rule.require_code_owner_reviews), reviews: rules.length > 0 || Boolean(classic) };
+}
+
 const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(first: 50, after: $after, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) {
@@ -32,8 +57,8 @@ const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String
       nodes {
         number title body mergedAt updatedAt
         author { login __typename }
-        mergedBy { login }
-        reviews(first: 20) { nodes { author { login } } }
+        mergedBy { login __typename }
+        reviews(first: 20) { nodes { author { login __typename } } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         files(first: 100) { totalCount nodes { path additions deletions } }
       }
@@ -67,6 +92,7 @@ export function readPullRequests(graphql, now = Date.now()) {
     author: pr.author?.login,
     mergedBy: pr.mergedBy?.login,
     reviewers: [...new Set(pr.reviews.nodes.map(({ author }) => author?.login).filter(Boolean))],
+    people: [...new Set([pr.mergedBy, ...pr.reviews.nodes.map(({ author }) => author)].filter((who) => who && !isBot(who)).map(({ login }) => login))],
     checks: pr.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
     files: pr.files.nodes,
     filesTotal: pr.files.totalCount,
