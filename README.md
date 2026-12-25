@@ -60,7 +60,7 @@ It also finds instructions Claude never sees. A `CLAUDE.md` at the root
 | Command | What it does | Seen working |
 | --- | --- | --- |
 | `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
-| `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data | [Tests](test/suggest.test.mjs) |
+| `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data. `--open` turns it into a GitHub issue, and `--workflow` prints a weekly job that does so | [Tests](test/suggest.test.mjs), [issues](test/issues.test.mjs) |
 | `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
@@ -169,6 +169,60 @@ suggestion. Pull requests and required checks come from the [GitHub CLI](https:/
 and commit history needs a full clone, not a shallow one. Bot pull requests and vendored,
 generated, example, fixture and template files are left out. "Recent" means the last 60 merged
 pull requests or 90 days, whichever is fewer. Pull request titles and bodies are never printed.
+
+### Get a suggestion every week
+
+`teralyst suggest --open` turns the best suggestion into a GitHub issue, and a weekly
+GitHub Actions job runs it for you. Without `--open`, `suggest` writes nothing.
+
+To set it up:
+
+```sh
+teralyst suggest --workflow > teralyst.patch
+git apply teralyst.patch    # adds .github/workflows/teralyst.yml
+```
+
+Read the patch, commit it, and run it once from the Actions tab ("Run workflow"). It runs
+every Monday after that. Since the package isn't on npm, the job installs it from GitHub at one
+exact commit, the newest at the time you ran `--workflow`. The patch shows the commit sha, and
+every action in it is pinned to a commit too. Teralyst's two dependencies are pinned to exact versions. To update, run `--workflow` again and replace
+the file, or choose a commit with `--pin <sha>`. Nothing moves on its own.
+
+How the issues work:
+
+- At most three suggestions are open at once. The first run opens one, and each later run opens
+  at most one more. If the best suggestion has an open issue or was declined, the next one that fits is tried.
+- Close an issue as completed to accept it, or as not planned to say no. A "no" is not raised again unless
+  the evidence in it changes.
+- If you accepted a suggestion and the check finds that it applies again, a new issue says it stopped working.
+- A suggestion that no longer applies is left alone. Teralyst never edits or closes an issue.
+- Issues are found by the `teralyst` label plus a hidden marker with the playbook and key in the first
+  lines of the body. Anyone can write a marker, so an issue without the label is ignored. The label is
+  made on the first run. If you edit the marker away, Teralyst no longer sees that issue and may open it again.
+- A fact that cannot be read is unknown, and unknown never opens an issue. If the issues cannot be listed, nothing is opened.
+
+The job uses only its own `GITHUB_TOKEN`, with the smallest permissions that read what the playbooks read.
+A real run showed which facts each one gives:
+
+| Permission | What it lets the job read |
+| --- | --- |
+| `contents: read` | The code, the repository's rules (rulesets) and the required checks on its default branch, classic protection included |
+| `pull-requests: read` | Recent merged pull requests. Without it the whole query is refused |
+| `checks: read` and `statuses: read` | The checks on those pull requests. With only one of them the answer would miss the other kind, so both are granted |
+| `actions: read` | Recent workflow runs, for the flaky test playbook |
+| `issues: write` | The issues, and the `teralyst` label |
+
+Anything else is unknown, and unknown never opens an issue.
+
+The job needs a full clone (`fetch-depth: 0`), because commit history on a shallow clone is incomplete.
+It installs Teralyst outside the checkout and never runs your code or installs your dependencies.
+
+Two runs at the same moment are kept apart by the workflow's `concurrency` group, and the issues are
+listed right before one is written. Two runs from different places, such as your laptop and the job, could
+still both open the same issue if they list at the same instant. Delete the extra one.
+
+To remove it, delete `.github/workflows/teralyst.yml`. The issues stay. Filter by the
+`teralyst` label to find and close them. GitHub also pauses scheduled workflows after 60 days without activity in the repository.
 
 ### Find checks worth adding
 
