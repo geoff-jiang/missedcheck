@@ -2,11 +2,11 @@ import { posix } from 'node:path';
 import { parseConfig, strictness } from '../../examples/strict-packages-check.mjs';
 import { isTestFile } from '../../examples/weakened-checks.mjs';
 import { example } from '../examples.mjs';
+import { isBerry } from '../audit.mjs';
 import { firstMissing, isOwn, kinds } from '../facts.mjs';
 import { block, code, indent, shell } from '../markdown.mjs';
 
 const minimumHits = 50;
-const names = { eslint: 'ESLint', oxlint: 'Oxlint', biome: 'Biome' };
 const runner = { npm: ['npx'], pnpm: ['pnpm', 'exec'], yarn: ['yarn'], bun: ['bunx'] };
 const add = { npm: 'npm install --save-dev', pnpm: 'pnpm add --save-dev', yarn: 'yarn add --dev', bun: 'bun add --dev' };
 const configFile = {
@@ -18,6 +18,7 @@ const defaultConfig = { eslint: 'eslint.config.mjs', oxlint: '.oxlintrc.json', b
 const dependency = { eslint: /^(?:eslint|typescript-eslint|@typescript-eslint\/(?:eslint-plugin|parser))$/, oxlint: /^oxlint$/, biome: /^@biomejs\/biome$/ };
 const command = { eslint: /(?:^|[\s;&|])eslint(?=\s|$)/, oxlint: /(?:^|[\s;&|])oxlint(?=\s|$)/, biome: /(?:^|[\s;&|])biome\s+(?:lint|check|ci)(?=\s|$)/ };
 const tsconfigFile = /(?:^|\/)tsconfig(?:\.[\w.-]+)?\.json$/;
+const typescriptEslintPackage = /^(?:typescript-eslint|@typescript-eslint\/eslint-plugin)$/;
 const schemaLibraries = ['zod', 'valibot', 'arktype', 'yup', 'superstruct', 'io-ts', 'runtypes', '@sinclair/typebox', '@effect/schema'];
 const ratchetFile = /(?:^|\/)[^/]*(?:(?:any|ts-?ignore)[^/]*(?:ratchet|baseline|budget|count)|(?:ratchet|baseline|budget|count)[^/]*(?:any|ts-?ignore))[^/]*\.(?:[cm]?[jt]s|json|ya?ml|sh)$/i;
 const ratchetDependency = /^type-coverage$/;
@@ -25,9 +26,8 @@ const betterer = /(?:^|\/)\.betterer(?:\.[\w-]+)?\.[cm]?[jt]s$/;
 const checkerFile = 'strict-packages-check.mjs';
 const listFile = 'strict-packages.json';
 const workflowFile = '.github/workflows/strict-packages-check.yml';
-const checkedOn = 'ESLint 10.17.0, typescript-eslint 8.77.0, Oxlint 1.99.0, Biome 2.6.12 and TypeScript 6.0.3';
 
-const packageJson = (dir) => (dir === '.' ? 'package.json' : `${dir}/package.json`);
+const dependenciesOf = (packages) => packages.flatMap(({ manifest }) => (manifest.missing ? [] : Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })));
 const run = (manager, ...words) => [...(runner[manager] ?? runner.npm), ...words];
 // An explicit `any`, as a type: after a colon, inside angle brackets, in a union, an intersection or an argument list, and after `as`.
 const explicitAny = /(?:[:<|&,(]\s*|\bas\s+)any\b/;
@@ -47,13 +47,13 @@ function linters(facts, packages, workflows) {
     ...packages.flatMap(({ manifest }) => (manifest.missing ? [] : Object.values(manifest.scripts ?? {}).filter((text) => typeof text === 'string'))),
     ...workflows.flatMap(({ jobs }) => jobs.flatMap(({ commands: list }) => list)),
   ];
-  const names = packages.flatMap(({ manifest }) => (manifest.missing ? [] : Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })));
+  const installed = dependenciesOf(packages);
   const eslintConfig = packages.some(({ manifest }) => !manifest.missing && manifest.eslintConfig);
   const found = {};
   for (const tool of Object.keys(configFile)) {
     const config = files.filter((path) => isOwn(path) && configFile[tool].test(path)).sort((a, b) => a.length - b.length)[0];
     // A config file alone does not show that the tool runs.
-    const runs = names.some((name) => dependency[tool].test(name)) || commands.some((text) => command[tool].test(text)) || (tool === 'eslint' && eslintConfig);
+    const runs = installed.some((name) => dependency[tool].test(name)) || commands.some((text) => command[tool].test(text)) || (tool === 'eslint' && eslintConfig);
     if (config || runs) found[tool] = { config, runs };
   }
   return found;
@@ -75,17 +75,18 @@ function ruleStatus(facts, packages, found) {
   const tool = ['eslint', 'oxlint', 'biome'].find((name) => found[name]?.runs);
   if (tool === 'biome') return { error: false, said: 'Biome ships it as a warning (checked on 2.6.12) and no config says otherwise' };
   // The rule is in the restriction category (checked on 1.99.0), which a config can turn on as a whole.
-  if (tool === 'oxlint' && [...texts].some(([path, text]) => configFile.oxlint.test(path) && /\brestriction\b/.test(text))) return { unknown: `a config names the ${code('restriction')} category, which holds the Oxlint rule that bans ${code('any')}. Run ${code('oxlint --print-config')} and read its ${code('rules')} for it` };
+  if (tool === 'oxlint' && [...texts].some(([path, text]) => configFile.oxlint.test(path) && /\brestriction\b/.test(text))) return { unknown: `a config names the ${code('restriction')} category, which holds the Oxlint rule that bans ${code('any')}. Run ${code('oxlint --print-config')}: the rule is on when its ${code('rules')} list it` };
   if (tool === 'oxlint') return { error: false, said: 'Oxlint has it off unless a config turns it on (checked on 1.99.0) and no config does' };
-  const preset = packages.some(({ manifest }) => !manifest.missing && Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).some((name) => /^(?:typescript-eslint|@typescript-eslint\/eslint-plugin)$/.test(name)));
-  if (tool === 'eslint' && preset) return { unknown: `no config sets ${code('@typescript-eslint/no-explicit-any')}, and a preset of typescript-eslint may turn it on. Run ${code('eslint --print-config <a .ts file>')} and read its ${code('rules')} for it` };
+  const preset = dependenciesOf(packages).some((name) => typescriptEslintPackage.test(name));
+  if (tool === 'eslint' && preset) return { unknown: `no config sets ${code('@typescript-eslint/no-explicit-any')}, and a preset of typescript-eslint may turn it on. Run ${code('eslint --print-config <a .ts file>')}: the rule is on when its ${code('rules')} list it, and off when they do not` };
   return { error: false, said: tool ? 'ESLint has the rule only through typescript-eslint, which is not installed' : 'no linter runs here' };
 }
 
 // Where a tsconfig that is not a solution file stands: whether strict is on, the strict options it turns off, and what could not be read.
 function readTsconfigs(facts) {
   const { files, readAll, read } = facts.source;
-  const paths = files.filter((path) => isOwn(path) && tsconfigFile.test(path));
+  // A tsconfig inside a test folder belongs to a fixture of a test, not to the code that is shipped.
+  const paths = files.filter((path) => isOwn(path) && !isTestFile(path) && tsconfigFile.test(path));
   const texts = readAll(paths);
   const own = [];
   const broken = [];
@@ -118,9 +119,12 @@ function lintCommand(manager, tool, packages) {
   return [...run(manager, ...(tool === 'biome' ? ['biome', 'lint'] : [tool])), '.'].join(' ');
 }
 
+// The script that only type checks: one command of tsc with --noEmit, or a script named for it. A build that also runs tsc is not one.
 function typeCheckCommand(manager, packages) {
   const scripts = packages.find(({ dir }) => dir === '.')?.manifest.scripts ?? {};
-  const named = Object.keys(scripts).find((name) => typeof scripts[name] === 'string' && kinds.types.test(name) && !/--watch|-w\b/.test(scripts[name]));
+  const single = /^\s*(?:(?:npx|pnpm exec|yarn)\s+)?(?:tsc|vue-tsc|tsgo)\b[^&;|]*--noEmit\b[^&;|]*$/;
+  const named = Object.keys(scripts).find((name) => typeof scripts[name] === 'string' && !/--watch|\s-w\b/.test(scripts[name])
+    && (single.test(scripts[name]) || (/type-?check|check[-:]?types/.test(name) && kinds.types.test(scripts[name]))));
   return named ? `${manager} run ${shell(named)}` : [...run(manager, 'tsc'), '--noEmit'].join(' ');
 }
 
@@ -159,13 +163,13 @@ export default {
     const byAny = many && status.error === false;
     const tool = ['eslint', 'oxlint', 'biome'].find((name) => found[name]?.runs);
     const source = pickSource(files);
-    const names = packages.flatMap(({ manifest }) => (manifest.missing ? [] : Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })));
+    const names = dependenciesOf(packages);
     const folder = files.map((path) => /^(?:scripts?|tools)(?=\/)/.exec(path)?.[0]).find(Boolean) ?? 'scripts';
     const weak = candidates.filter(({ strict, off }) => !strict || off.length);
     const fill = {
-      manager, tool, config: found[tool]?.config, defaultConfig: defaultConfig[tool], ruleOn: status.error === true, ruleUnknown: status.unknown,
+      manager, berry: isBerry(facts.source), tool, config: found[tool]?.config, defaultConfig: defaultConfig[tool], ruleOn: status.error === true, ruleUnknown: status.unknown,
       lint: tool ? lintCommand(manager, tool, packages) : undefined, typecheck: typeCheckCommand(manager, packages), source: source ?? 'src/index.ts',
-      typescriptEslint: names.some((name) => /^(?:typescript-eslint|@typescript-eslint\/eslint-plugin)$/.test(name)), schema: schemaLibraries.find((name) => names.includes(name)),
+      typescriptEslint: names.some((name) => typescriptEslintPackage.test(name)), schema: schemaLibraries.find((name) => names.includes(name)),
       packages: weak.map(({ path, dir, strict, off, unread }) => ({ path, dir, strict, off, unread: unread.length > 0 })), done: candidates.length - weak.length,
       checker: `${folder}/${checkerFile}`, instructions: ['AGENTS.md', 'CLAUDE.md'].find((path) => files.includes(path)) ?? 'AGENTS.md',
     };
@@ -178,7 +182,7 @@ export default {
 
     const ratchet = [
       ...files.filter((path) => isOwn(path) && ratchetFile.test(path)).map((path) => code(path)),
-      ...packages.flatMap(({ manifest }) => (manifest.missing ? [] : Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).filter((name) => ratchetDependency.test(name)).map((name) => `${code(name)}, which counts ${code('any')}`))),
+      ...dependenciesOf(packages).filter((name) => ratchetDependency.test(name)).map((name) => `${code(name)}, which counts ${code('any')}`),
       ...[...facts.source.readAll(files.filter((path) => isOwn(path) && betterer.test(path)))].filter(([, text]) => /\bany\b|ts-ignore|no-explicit-any/.test(text)).map(([path]) => `${code(path)}, which mentions ${code('any')}`),
     ];
     if (ratchet.length) return { applies: false, because: `a check already counts ${code('any')}: ${ratchet[0]}` };
@@ -199,7 +203,7 @@ export default {
     return { applies: true, why, key: `${byAny ? 'any' : ''}${byAny && loose.length ? '-' : ''}${loose.length ? 'strict' : ''}`, fill };
   },
 
-  steps({ manager, tool, config, defaultConfig: fresh, ruleOn, ruleUnknown, lint, typecheck, source, typescriptEslint, schema, packages, done, checker, instructions }) {
+  steps({ manager, berry, tool, config, defaultConfig: fresh, ruleOn, ruleUnknown, lint, typecheck, source, typescriptEslint, schema, packages, done, checker, instructions }) {
     const where = config ? code(config) : `${code(fresh ?? 'the linter config')}, which does not exist yet`;
     const instead = `use ${code('unknown')} and narrow it${schema ? `, or parse it with ${code(schema)}, which is already installed` : ', or parse it with a schema library'}`;
     const tsc = run(manager, 'tsc').join(' ');
@@ -226,9 +230,9 @@ export default {
     const strictness = !packages.length
       ? [`Every ${code('tsconfig.json')} already turns on ${code('strict')} (${done} of ${done}), so there is no package to make strict: skip the rest.`]
       : [
-        `For strictness, count the errors each package would have. ${code('--strict')} on the command line does not undo an option that the tsconfig sets to ${code('false')} (checked on TypeScript 6.0.3), so each such option is repeated as a flag. A line that prints ${code('0')} means that package can be made strict with no change to its code:\n${indent(block(shown.map(count).join('\n'), 'sh'))}\n   ${packages.length > shown.length ? `${packages.length - shown.length} more have the same form. ` : ''}${manager === 'yarn' ? `Yarn 1 prints a ${code('yarn run v1.22.22')} line first, which is not an error. ` : ''}${shown.some(({ unread }) => unread) ? `A tsconfig that extends a package could not be read here: run ${code(`${tsc} -p <its tsconfig> --showConfig`)} and add a flag for each strict option it sets to ${code('false')}. ` : ''}Choose the package with the fewest errors.`,
-        `In that package's ${code('tsconfig.json')}, set ${code('"strict": true')} and delete the lines that set a strict option to ${code('false')}. Run ${code(typecheck)} and fix every error in the code. Do not use ${code('!')}, ${code('as')} or ${code('// @ts-ignore')} to get through: narrow the value, or parse it${schema ? ` with ${code(schema)}` : ''}. Before you open the pull request, run ${code('git grep -c "as unknown as"')} on both the base branch and this one: the number must not rise.`,
-        `List the strict packages and keep them from being removed. Create ${code(listFile)} with the folder, such as ${code(JSON.stringify([posix.dirname(shown[0].path)]))}, and copy ${example(checkerFile)} to ${code(checker)}. Add ${code(workflowFile)}:\n${indent(block(`name: strict-packages-check\non: pull_request\npermissions:\n  contents: read\njobs:\n  strict-packages-check:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - run: node ${checker} "$BASE" ${listFile}\n        env:\n          BASE: \${{ github.event.pull_request.base.sha }}`, 'yaml'))}\n   The script needs only Node and Git. It fails when a folder is removed from the list, and when a listed folder has no ${code('tsconfig.json')} that turns on ${code('strict')} with none of its options set to ${code('false')}. A tsconfig that extends a package is "could not check", never a pass. If the default branch requires checks, add ${code('strict-packages-check')}; ${code('require-checks')} describes how. Do one package per pull request, and add each to the list in its own.`,
+        `For strictness, count the errors each package would have. ${code('--strict')} on the command line does not undo an option that the tsconfig sets to ${code('false')} (checked on TypeScript 6.0.3), so each such option is repeated as a flag. A line that prints ${code('0')} means that package can be made strict with no change to its code:\n${indent(block(shown.map(count).join('\n'), 'sh'))}\n   ${packages.length > shown.length ? `${packages.length - shown.length} more have the same form. ` : ''}${manager === 'yarn' && !berry ? `Yarn 1 prints a ${code('yarn run v1.22.22')} line first, which is not an error. ` : ''}${shown.some(({ unread }) => unread) ? `A tsconfig that extends a package could not be read here: run ${code(`${tsc} -p <its tsconfig> --showConfig`)} and add a flag for each strict option it sets to ${code('false')}. ` : ''}Choose the package with the fewest errors.`,
+        `In that package's ${code('tsconfig.json')}, set ${code('"strict": true')} and delete the lines that set a strict option to ${code('false')}. Run ${code(`${tsc} -p <its tsconfig> --noEmit`)} and fix every error in the code until it prints nothing. Do not use ${code('!')}, ${code('as')} or ${code('// @ts-ignore')} to get through: narrow the value, or parse it${schema ? ` with ${code(schema)}` : ''}. Before you open the pull request, run ${code('git grep -c "as unknown as"')} on both the base branch and this one: the number must not rise. Then run ${code(typecheck)}. If no script or workflow names that tsconfig (${code("git grep -n '<its folder>' -- package.json .github/workflows")} shows it), add the command to the type-check script: a strict setting that no job runs holds nothing.`,
+        `List the strict packages and keep them from being removed. Create ${code(listFile)} with the folder you made strict, such as ${code(JSON.stringify([shown[0].dir]))}, and copy ${example(checkerFile)} to ${code(checker)}. Add ${code(workflowFile)}:\n${indent(block(`name: strict-packages-check\non: pull_request\npermissions:\n  contents: read\njobs:\n  strict-packages-check:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - run: node ${checker} "$BASE" ${listFile}\n        env:\n          BASE: \${{ github.event.pull_request.base.sha }}`, 'yaml'))}\n   The script needs only Node and Git. It fails when a folder is removed from the list, and when a listed folder has no ${code('tsconfig.json')} that turns on ${code('strict')} with none of its options set to ${code('false')}. A tsconfig that extends a package is "could not check", never a pass. If the default branch requires checks, add ${code('strict-packages-check')}; ${code('require-checks')} describes how. Do one package per pull request, and add each to the list in its own.`,
       ];
     return [...front, ...strictness];
   },
@@ -237,7 +241,7 @@ export default {
     const tsc = run(manager, 'tsc').join(' ');
     const [first] = packages;
     const lintProof = !tool || ruleOn ? '' : `Add ${code('export const x: any = 1;')} to ${code(source)} and run ${code(lint)}: expected red, with the line of the ${code('any')}${tool === 'eslint' ? ' and the advice in the message' : ''}. Then add ${code('// @ts-ignore')} on a line of its own: expected red, because no reason follows it. Remove both and run it again: expected exit 0.`;
-    const strictProof = first ? `Once ${code(first.dir)} is strict, add ${code('export const length = (name?: string) => name.length;')} to a source file in it and run ${code(`${tsc} -p ${shell(posix.join(first.dir, 'tsconfig.json'))} --noEmit`)}: expected red, with ${code("TS18048: 'name' is possibly 'undefined'")}. Remove the line. Then, with ${code(listFile)} committed, remove ${code(first.dir)} from it without committing and run ${code(`node ${shell(checker)} HEAD ${listFile}`)}: expected red, and green again when the folder is put back.` : '';
+    const strictProof = first ? `Once ${code(first.dir)} is strict, add ${code('const length = (name?: string) => name.length;')} to a source file in it and run ${code(`${tsc} -p ${shell(posix.join(first.dir, 'tsconfig.json'))} --noEmit`)}: expected red, with ${code("TS18048: 'name' is possibly 'undefined'")}. Remove the line. Then, with ${code(listFile)} committed, remove ${code(first.dir)} from it without committing and run ${code(`node ${shell(checker)} HEAD ${listFile}`)}: expected red, and green again when the folder is put back.` : '';
     return [lintProof, strictProof].filter(Boolean).join(' ') || 'There is nothing to prove: the rule is at error and every tsconfig is strict.';
   },
 

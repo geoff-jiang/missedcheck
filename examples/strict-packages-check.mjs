@@ -1,7 +1,7 @@
 // Do the packages that must stay strict still list themselves, and still turn strict on? One file with no dependencies, so a team can copy it alone. Needs Node and Git.
 //   node strict-packages-check.mjs <base> [file]   (<base> is where the PR branched from, such as origin/main)
 // <file> is a JSON array of folders, from the repository root: ["packages/api", "packages/core"]. The default is strict-packages.json at the repository root.
-// It fails when a folder that is in the file on the merge base is not in it now, and when a folder in it has no tsconfig.json or a tsconfig that does not turn strict on.
+// It fails when a folder that is in the file on the merge base is not in it now, and when a folder in it has no tsconfig.json or one that does not turn strict on.
 // A tsconfig is followed through its relative "extends". One that extends a package (such as @tsconfig/strictest) cannot be read here, so it is "could not check".
 // Exit: 0 nothing was removed and all are strict, 1 one was removed or is not strict, 2 could not check. A clone with history is needed (fetch-depth: 0).
 //
@@ -84,6 +84,10 @@ function check(base, file = "strict-packages.json") {
   const unread = [];
   for (const folder of after) {
     const config = posix.join(folder, "tsconfig.json");
+    if (read(config) === undefined) {
+      problems.push(`  ${show(folder)} has no tsconfig.json`);
+      continue;
+    }
     const found = strictness(read, config);
     if (found.unread.length) unread.push(`${show(config)} extends ${found.unread.map(show).join(", ")}`);
     else if (!found.strict) problems.push(`  ${show(config)} does not set "strict": true`);

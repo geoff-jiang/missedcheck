@@ -2,8 +2,6 @@ import { readFacts } from './facts.mjs';
 import { npxNote, plain } from './markdown.mjs';
 import { playbooks } from './playbooks/index.mjs';
 
-export const notBuilt = 'not built yet';
-
 function describe({ name, title, cost, steps, proof, undo }, outcome, waitingFor) {
   if (outcome.applies) {
     const { why, key, fill } = outcome;
@@ -88,12 +86,8 @@ ${undo}
 ${cost}`;
 
 export function formatSuggestion({ revision, suggestion, results }) {
-  const open = results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt);
-  const unbuilt = results.filter(({ reason }) => reason === notBuilt).length;
-  const notes = [
-    ...(open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : []),
-    ...(unbuilt ? [`${unbuilt} more ${unbuilt === 1 ? 'playbook is' : 'playbooks are'} not built yet.`] : []),
-  ];
+  const open = results.filter(({ status }) => status === 'unknown');
+  const notes = open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : [];
   if (!suggestion) {
     const rest = results.filter(({ status, waitingFor }) => status === 'does-not-apply' || waitingFor?.length);
     return `Revision ${revision.slice(0, 7)}. Nothing to suggest right now.

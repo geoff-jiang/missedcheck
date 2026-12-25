@@ -92,7 +92,7 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 | `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
 | `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
 | `check-before-finishing` | Agent settings are committed, and no Stop hook runs a test, lint or type command |
-| `no-new-any` | New code adds `any` types to TypeScript, and nothing stops it |
+| `no-new-any` | TypeScript with 50 or more explicit `any` or `@ts-ignore` and no lint rule at `error` against them, or a tsconfig that turns `strict` off |
 | `smaller-prs` | 30% or more of the recent merged pull requests change more than 400 lines, and nothing limits the size |
 
 Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
