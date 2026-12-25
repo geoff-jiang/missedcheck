@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { audit, git, instructionFile, localChecks, missingScripts, openRevision, otherCi, packageManagerOf, readPackage } from './audit.mjs';
 import { testWorkflow } from './create.mjs';
 import { choicesPath, findNew, readChoices } from './choices.mjs';
+import { readRequired } from './github.mjs';
 import { gh, gitHubRepository, openGitHub } from './history.mjs';
 import { availableCommands, command as self } from './hook.mjs';
 import { scriptsReachedBy } from './workflow.mjs';
@@ -32,18 +33,8 @@ export function readGitHub(root) {
   } catch (error) {
     return { required: { missing: error.message }, lastMerged: { missing: error.message } };
   }
-  const path = `repos/${repository.owner}/${repository.name}`;
   try {
-    const classic = gh(`${path}/branches/${encodeURIComponent(branch)}`).protection?.required_status_checks?.contexts ?? [];
-    let rules = [];
-    try {
-      rules = gh(`${path}/rules/branches/${encodeURIComponent(branch)}`);
-    } catch (error) {
-      if (!/upgrade to github/i.test(error.message)) throw error;
-      return { required: { unavailable: true, branch }, lastMerged };
-    }
-    const checks = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
-    return { required: { branch, names: [...new Set([...classic, ...checks])] }, lastMerged };
+    return { required: readRequired(gh, repository, branch), lastMerged };
   } catch (error) {
     return { required: { missing: error.message }, lastMerged };
   }

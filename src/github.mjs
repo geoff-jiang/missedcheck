@@ -1,0 +1,72 @@
+import { gh, gitHubRepository, openGitHub } from './history.mjs';
+
+// What one repository answers on GitHub. Tests pass in a stand-in with the same shape.
+export const connect = (root) => ({ ...gitHubRepository(root), rest: gh, graphql: openGitHub(root) });
+
+export const recent = { pullRequests: 60, days: 90 };
+
+// { branch, names } of the required checks, or { unavailable } when this plan has none for a private repository.
+// Throws when GitHub refuses either call.
+export function readRequired(rest, { owner, name }, branch) {
+  const path = `repos/${owner}/${name}`;
+  const ref = encodeURIComponent(branch);
+  try {
+    const classic = rest(`${path}/branches/${ref}`).protection?.required_status_checks;
+    const rules = rest(`${path}/rules/branches/${ref}`);
+    const names = [
+      ...(classic?.contexts ?? []),
+      ...(classic?.checks ?? []).map(({ context }) => context),
+      ...rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context)),
+    ];
+    return { branch, names: [...new Set(names)] };
+  } catch (error) {
+    if (/upgrade to github/i.test(error.message)) return { unavailable: true, branch };
+    throw error;
+  }
+}
+
+const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 50, after: $after, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title body mergedAt updatedAt
+        author { login __typename }
+        mergedBy { login }
+        reviews(first: 20) { nodes { author { login } } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        files(first: 100) { totalCount nodes { path additions deletions } }
+      }
+    }
+  }
+}`;
+
+const isBot = (author) => author?.__typename === 'Bot' || /\[bot\]$/.test(author?.login ?? '');
+
+// The last 60 merged pull requests, or 90 days if that is fewer, without bots.
+// One request holds 50 pull requests with their files. A pull request with more than 100 files is marked truncated.
+export function readPullRequests(graphql, now = Date.now()) {
+  const since = now - recent.days * 864e5;
+  const found = [];
+  let after;
+  for (let page = 0; page < 10 && found.length < recent.pullRequests; page += 1) {
+    const { nodes, pageInfo } = graphql(pullRequestsQuery, after ? { after } : {}).pullRequests;
+    found.push(...nodes.filter(({ author, mergedAt }) => !isBot(author) && Date.parse(mergedAt) >= since));
+    // Pages are newest-updated first, and a pull request is never merged after it was last updated.
+    if (!pageInfo.hasNextPage || Date.parse(nodes.at(-1).updatedAt) < since) break;
+    after = pageInfo.endCursor;
+  }
+  return found.sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt)).slice(0, recent.pullRequests).map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    body: pr.body,
+    mergedAt: pr.mergedAt,
+    author: pr.author?.login,
+    mergedBy: pr.mergedBy?.login,
+    reviewers: [...new Set(pr.reviews.nodes.map(({ author }) => author?.login).filter(Boolean))],
+    checks: pr.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
+    files: pr.files.nodes,
+    filesTotal: pr.files.totalCount,
+    truncated: pr.files.totalCount > pr.files.nodes.length,
+  }));
+}
