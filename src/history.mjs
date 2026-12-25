@@ -89,11 +89,10 @@ export function gh(...args) {
   }
 }
 
-export function openGitHub(root) {
-  const repository = gitHubRepository(root);
-  return (query, variables = {}) => gh('graphql', '-f', `query=${query}`,
-    ...Object.entries({ ...repository, ...variables }).flatMap(([key, value]) => ['-f', `${key}=${value}`])).data.repository;
-}
+export const openRepository = (repository) => (query, variables = {}) => gh('graphql', '-f', `query=${query}`,
+  ...Object.entries({ ...repository, ...variables }).flatMap(([key, value]) => ['-f', `${key}=${value}`])).data.repository;
+
+export const openGitHub = (root) => openRepository(gitHubRepository(root));
 
 function readReviews(root) {
   try {

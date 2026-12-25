@@ -86,6 +86,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `patch --create` | Writes a pull request test workflow when you have none | [Passes on good code](https://github.com/geoff-jiang/math/pull/1), [catches a bug](https://github.com/geoff-jiang/math/pull/2). Also in [jsdiff](https://github.com/geoff-jiang/jsdiff/pull/2), [uPlot](https://github.com/geoff-jiang/uPlot/pull/2), and [Free-LLM](https://github.com/geoff-jiang/Free-LLM/pull/2) |
 | `patch --create --run` | Adds the checks pull requests skip, such as `lint` | [Tests](test/create.test.mjs) |
 | `hook` | Sends Claude Code back when it tries to finish with failing checks | [Tests](test/hook.test.mjs) |
+| `check --pr 12` | Says which lane pull request 12 is in and what it still needs before it may merge. Read-only. `--json` gives data, `--repo owner/name` needs no checkout. Exit code 3 means something is missing | [Tests](test/check.test.mjs), [rules](test/lanes.test.mjs) |
 | `history` | Collects past review comments, fixes, and written rules, so your agent can suggest new checks | [Tests](test/history.test.mjs) |
 | `advice` | Summarizes the open questions for your coding agent | [Tests](test/cli.test.mjs) |
 

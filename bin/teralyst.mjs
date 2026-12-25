@@ -2,6 +2,8 @@
 import { parseArgs } from 'node:util';
 import { audit, createPatch, NeedsChoice } from '../src/audit.mjs';
 import { createWorkflowPatch } from '../src/create.mjs';
+import { formatCheck, parseRepository, readCheck } from '../src/check.mjs';
+import { connect, connectTo } from '../src/github.mjs';
 import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
@@ -23,6 +25,7 @@ Commands:
   audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
   hook     Print a patch that makes Claude Code run your checks before it finishes
+  check    Say which lane a pull request is in and what it still needs (--pr <number>, read-only)
   history  Print past review comments, fixes, and written rules for your agent to turn into checks
   advice   Print a summary of open questions to share with your coding agent
 
@@ -41,10 +44,12 @@ Options:
   --only <playbook>    With suggest: print one playbook, whether or not it comes first
   --open               With suggest: open the best suggestion as a GitHub issue, if the team has not answered it
   --pin <sha>          With suggest --workflow: the Teralyst commit to install (default: the newest)
-  --json               Print the audit, status or suggestion as JSON
+  --pr <number>        With check: the pull request to read
+  --repo <owner/name>  With check: read this repository instead of the origin remote, so no checkout is needed
+  --json               Print the audit, status, suggestion or check as JSON
   --help               Show this help
 
-Exit codes: 0 done, 1 error, 2 a maintainer decision is needed
+Exit codes: 0 done, 1 error, 2 a maintainer decision is needed, 3 check found something missing
 `;
 
 function main() {
@@ -62,6 +67,8 @@ function main() {
     only: { type: 'string' },
     open: { type: 'boolean' },
     pin: { type: 'string' },
+    pr: { type: 'string' },
+    repo: { type: 'string' },
     json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   };
@@ -72,8 +79,9 @@ function main() {
   const [command, ...rest] = positionals;
   const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
   const [directory = '.', ...extra] = rest;
-  if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
-  if (values.json && !['audit', 'status', 'suggest'].includes(command)) throw new Error('--json only applies to audit, status and suggest');
+  if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice', 'check'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (values.json && !['audit', 'status', 'suggest', 'check'].includes(command)) throw new Error('--json only applies to audit, status, suggest and check');
+  if ((values.pr !== undefined || values.repo !== undefined) && command !== 'check') throw new Error('--pr and --repo only apply to check');
   if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
   if (values.only !== undefined && (command !== 'suggest' || values.all || values.open || values.workflow)) throw new Error('--only applies to suggest, without --all, --open or --workflow');
   if (values.workflow !== undefined && !['patch', 'suggest'].includes(command)) throw new Error('--workflow only applies to patch and suggest');
@@ -96,6 +104,13 @@ function main() {
     if (patch && ignored) process.stderr.write('Git ignores .claude in this repository, so commit the two files with "git add --force" to share them.\n');
     if (patch && format) process.stderr.write(`After applying it, match your code style so your own checks accept the new files:\n  ${format}\n`);
     if (!patch) process.stderr.write('These hooks are already installed. No patch needed.\n');
+    return;
+  }
+  if (command === 'check') {
+    if (!/^[1-9]\d{0,8}$/.test(values.pr ?? '')) throw new Error('check needs --pr <number>');
+    const result = readCheck(values.repo ? connectTo(parseRepository(values.repo)) : connect(directory), Number(values.pr));
+    process.stdout.write(values.json ? `${JSON.stringify(result, null, 2)}\n` : formatCheck(result));
+    if (result.missing.length) process.exitCode = 3;
     return;
   }
   if (command === 'start') return process.stdout.write(formatGuide(readGuide(directory, values.ref)));
