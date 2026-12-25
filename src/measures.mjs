@@ -13,7 +13,7 @@ import { playbooks } from './playbooks/index.mjs';
 // `options` are { now, limits, paths }. The first call for a `facts` decides now and limits, and every later call reuses what that one read.
 //   laneMap(facts)               -> { rules, enforced }   rules: { areas, sizeLimit, oneWayDoors, adopted } | null (no teralyst.json) | { missing }. enforced: teralyst/lane is a required check: true | false | { missing }
 //   mergedChanges(facts)         -> { lanes: { person | proof | checks | norules | unknown: { code, docs } }, total, direct, since, stopped }   by the rules just before each merge
-//   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, reverts, lastRevert, reworked }], outside, unread, stopped }
+//   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, fixesInside, reverts, lastRevert, reworked }], outside, unread, stopped }
 //                                   Busiest first. `paths` are the folders to rank. Without them: the areas of teralyst.json, or folders worked out from the history when it has none.
 //   folders(facts)               -> [path], the folders that changed in the history, for ranking with areaStats(facts, { paths })
 //   laneMoves(facts)             -> { moves: [{ path, from, to, direction, at, sha }], since: { path: ms }, addedAt: { 'playbook area': ms } }
@@ -299,7 +299,7 @@ export function areaStats(facts, options) {
   const lanes = new Map((rules?.areas ?? []).map(({ path, lane }) => [path, lane]));
   const paths = options?.paths ?? (rules?.areas ? [...lanes.keys()] : folders(facts, options));
   const areas = paths.map((path) => ({ path }));
-  const stats = new Map(paths.map((path) => [path, { path, lane: lanes.get(path), merged: 0, docs: 0, lines: 0, fixes: 0, reverts: 0, reworked: 0 }]));
+  const stats = new Map(paths.map((path) => [path, { path, lane: lanes.get(path), merged: 0, docs: 0, lines: 0, fixes: 0, fixesInside: 0, reverts: 0, reworked: 0 }]));
   const outside = { merged: 0, docs: 0 };
   const rework = reworkOf(facts, options);
   for (const commit of changes.commits) {
@@ -322,14 +322,32 @@ export function areaStats(facts, options) {
       if (rework.read?.get(commit.sha)?.some((file) => file.reworked > 0 && [file.path, file.was].some((name) => name && areaOf(name, areas)?.path === path))) area.reworked += 1;
     }
   }
+  const hidden = once(facts, options, 'fixesInside', () => fixesInside(facts, changes));
+  for (const commit of hidden.missing ? [] : hidden) {
+    for (const path of touched(commit, areas)) stats.get(path).fixesInside += 1;
+  }
   return {
     since: changes.since,
     areas: [...stats.values()].sort((a, b) => b.merged - a.merged || (a.path < b.path ? -1 : 1)),
     outside,
     unread: rework.missing ? undefined : rework.fixes - rework.read.size,
     ...(rework.missing && { reworkMissing: rework.missing }),
-    stopped: [...changes.stopped, ...(rework.stopped ?? [])],
+    stopped: [...changes.stopped, ...(rework.stopped ?? []), ...(hidden.missing ? [`fix commits inside merged branches could not be read: ${hidden.missing}`] : [])],
   };
+}
+
+// Fix commits that merge commits brought in: a pull request titled "Add the export" can hold ten of them, and only its title is counted as a change.
+// They are the commits that the changes above reached and that are not on the first-parent line, so there are none where pull requests are squashed.
+function fixesInside(facts, { commits }) {
+  if (!commits.some(({ kind }) => kind === 'merge')) return [];
+  const { root, revision } = facts.source;
+  const line = new Set(commits.map(({ sha }) => sha));
+  const oldest = commits.at(-1).parent;
+  const log = run(root, ['log', '--no-merges', '--no-renames', '--name-only', '-i', '-E', '--grep=fix|bug', '--format=%x00%H%x02%an %ae%x02%s%x02', revision, ...(oldest ? [`^${oldest}`] : [])]);
+  return log.split('\0').slice(1).map((entry) => {
+    const [sha, author, title, names] = entry.split('\x02');
+    return { sha, author, title, files: names.split('\n').filter(Boolean).map((path) => ({ path: unquote(path) })) };
+  }).filter(({ sha, author, title }) => !line.has(sha) && !bot.test(author) && fixTitle.test(title));
 }
 
 const keyOf = ({ playbook, area }) => `${playbook} ${area}`;

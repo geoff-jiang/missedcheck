@@ -90,7 +90,6 @@ test('GitHub that cannot be read is unknown, and so is a repository without a re
 test('every way a team already limits the size means it does not apply', (t) => {
   const list = crowd(30, 20);
   assert.match(because(repoWith(t, { 'teralyst.json': '{ "sizeLimit": 600 }' }), list), /^`teralyst\.json` already sets `"sizeLimit": 600`$/);
-  assert.match(because(repoWith(t, { 'tools/size-check.mjs': '' }), list), /^`tools\/size-check\.mjs` is already in the repository$/);
   const workflow = (step) => `name: Size\non: pull_request\njobs:\n  size:\n    runs-on: ubuntu-latest\n    steps:\n      - ${step}\n`;
   assert.match(because(repoWith(t, { '.github/workflows/size.yml': workflow('uses: pascalgn/size-label-action@v0.5.0') }), list), /^`\.github\/workflows\/size\.yml` line 7 already looks at the size of a pull request: `- uses: pascalgn\/size-label-action@v0\.5\.0`$/);
   assert.match(because(repoWith(t, { '.github/workflows/size.yml': workflow('run: git diff --shortstat origin/main') }), list), /already looks at the size of a pull request/);
@@ -101,6 +100,21 @@ test('every way a team already limits the size means it does not apply', (t) => 
   assert.equal(detect(repoWith(t, { 'src/pr-size.mjs': 'x\n' }), list).applies, true);
   // A constant that happens to say max lines, or a name that ends in pr, is not a check of pull requests.
   assert.equal(detect(repoWith(t, { 'scripts/a.test.ts': 'import { LABEL_LIST_MAX_LINES } from "x";\nconst expr_size = 1;\n' }), list).applies, true);
+});
+
+test('a copy of the script counts only when something runs it', (t) => {
+  const list = crowd(30, 20);
+  const copy = { 'ci/size-check.mjs': '// size-check.mjs\n', 'AGENTS.md': 'Run size-check.mjs\n', 'test/size.test.mjs': 'import "../ci/size-check.mjs";\n' };
+  const idle = detect(repoWith(t, copy), list);
+  assert.equal(idle.applies, true);
+  assert.equal(idle.fill.script, 'ci/size-check.mjs');
+  assert.equal(idle.why.at(-1), '`ci/size-check.mjs` is in the repository, but no workflow or script that was found runs it.');
+  const job = 'name: Size\non: pull_request\njobs:\n  size:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node ci/size-check.mjs origin/main HEAD\n';
+  assert.equal(because(repoWith(t, { ...copy, '.github/workflows/size.yml': job }), list), '`ci/size-check.mjs` is already in the repository, and `.github/workflows/size.yml` uses it');
+  // An example for other people is not a copy that this repository uses.
+  const shipped = detect(repoWith(t, { 'examples/size-check.mjs': '' }), list);
+  assert.equal(shipped.applies, true);
+  assert.equal(shipped.fill.script, 'scripts/size-check.mjs');
 });
 
 test('a teralyst.json without a limit means the lane check is the check, and one that cannot be read is unknown', (t) => {

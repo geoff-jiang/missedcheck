@@ -101,7 +101,11 @@ test('a package.json is needed, and so is a script or job that runs tests or lin
 });
 
 test('every way a team already has this means it does not apply', (t) => {
-  assert.match(because(repoWith(t, { files: { 'tools/weakened-checks.mjs': '' } })), /^`tools\/weakened-checks\.mjs` is already in the repository$/);
+  const idle = detect(repoWith(t, { files: { 'ci/weakened-checks.mjs': '' } }));
+  assert.equal(idle.applies, true);
+  assert.equal(idle.fill.script, 'ci/weakened-checks.mjs');
+  assert.match(idle.why.at(-1), /^`ci\/weakened-checks\.mjs` is in the repository, but no workflow or script that was found runs it\.$/);
+  assert.equal(because(repoWith(t, { files: { 'ci/weakened-checks.mjs': '', 'ci/all.sh': 'node ci/weakened-checks.mjs origin/main\n' } })), '`ci/weakened-checks.mjs` is already in the repository, and `ci/all.sh` uses it');
   const job = (run) => `name: Check\non: pull_request\njobs:\n  skips:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${run}\n`;
   assert.match(because(repoWith(t, { files: { '.github/workflows/skips.yml': job('git diff origin/main... | grep -E "it\\.skip|eslint-disable"') } })), /^a command that runs in a pull request job already compares with the base branch and looks for skips: `git diff origin\/main/);
   assert.match(because(repoWith(t, { scripts: { test: 'vitest run', 'check:skips': 'git diff $(git merge-base origin/main HEAD) | grep @ts-ignore' } })), /already compares with the base branch/);

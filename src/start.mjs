@@ -42,11 +42,12 @@ function readCandidates(facts, options, rules) {
   const doors = found.filter((path) => !found.some((other) => other !== path && inside(path, other)));
   const taken = rules?.areas.map(({ path }) => path) ?? [];
   const own = (path) => files.some((file) => inside(file, path) && isOwn(file) && !testPath.test(file) && !docsFile.test(file) && !doors.some((door) => inside(file, door)));
-  const list = stats.areas.filter(({ path, merged }) => merged > 0 && !path.split('/').some((part) => part.startsWith('.')) && own(path)
-    && !taken.some((area) => inside(path, area) || inside(area, path)) && !doors.some((door) => inside(path, door)))
+  const candidates = stats.areas.filter(({ path, merged }) => merged > 0 && !path.split('/').some((part) => part.startsWith('.')) && own(path)
+    && !taken.some((area) => inside(path, area) || inside(area, path)) && !doors.some((door) => inside(path, door))).map(({ path }) => path);
+  // A folder inside another candidate is part of it. The numbers above gave each change to the innermost folder, so they are counted again without the inner ones.
+  const outer = candidates.filter((path) => !candidates.some((other) => other !== path && inside(path, other)));
+  const list = areaStats(facts, { ...options, paths: outer }).areas
     .map((area) => ({ ...area, tests: files.some((file) => inside(file, area.path) && testPath.test(file)) }));
-  // A folder inside another candidate is part of its numbers already.
-  list.splice(0, list.length, ...list.filter(({ path }) => !list.some((other) => other.path !== path && inside(path, other.path))));
   // Busy, with tests of its own, and few of its fixes reworked. Without tests of its own it is still named, with that said.
   const calm = ({ reworked, fixes }) => reworked * 4 <= fixes;
   const recommended = list.find((area) => area.tests && calm(area)) ?? list.find((area) => area.tests) ?? list.find(calm) ?? list[0];
@@ -107,13 +108,20 @@ function basicsSection({ basics }) {
   return lines.length ? lines : ['The tests run on pull requests. Nothing to do first.'];
 }
 
+// A pull request counts as a fix by its title. "No fixes" would be wrong when the branches it merged hold some.
+function fixesOf({ fixes, reworked, fixesInside }, within = '') {
+  const inside = fixesInside ? `${count(fixesInside, 'fix commit')} inside merged branches` : '';
+  if (fixes) return `${reworked} of ${count(fixes, 'fix', 'fixes')} reworked${within}${inside ? `, and ${inside}` : ''}`;
+  return inside ? `none titled a fix, but ${inside}` : 'no fixes';
+}
+
 function areaSection({ candidates }) {
   if (candidates.missing) return ['Ask the developer which folder to start with.'];
   const { list: rows, recommended, changed } = candidates;
   if (!changed) return ['No folder changed in the last 90 days, so there is nothing to rank. Ask the developer which folder they will work in next.'];
   if (!rows.length) return ['No folder qualifies: each one that changed lately is already an area, a one-way door, or holds only tests, documents or copies. Ask the developer to name one.'];
-  const show = rows.slice(0, 5).map(({ path, merged, fixes, reworked, lines, tests }) => `- ${code(path)}: ${count(merged, 'merged change')}, ${fixes ? `${reworked} of ${count(fixes, 'fix', 'fixes')} reworked within 14 days` : 'no fixes'}, ${count(lines, 'line')}, ${tests ? 'tests of its own' : 'no tests of its own'}`);
-  const why = `${count(recommended.merged, 'merged change')} lately, ${recommended.fixes ? `${recommended.reworked} of ${count(recommended.fixes, 'fix', 'fixes')} reworked` : 'no fixes'}, ${recommended.tests ? 'with tests of its own' : 'but without tests of its own, so ask where its tests live'}`;
+  const show = rows.slice(0, 5).map((area) => `- ${code(area.path)}: ${count(area.merged, 'merged change')}, ${fixesOf(area, ' within 14 days')}, ${count(area.lines, 'line')}, ${area.tests ? 'tests of its own' : 'no tests of its own'}`);
+  const why = `${count(recommended.merged, 'merged change')} lately, ${fixesOf(recommended)}, ${recommended.tests ? 'with tests of its own' : 'but without tests of its own, so ask where its tests live'}`;
   return ['The folders that changed in the last 90 days, busiest first, with the numbers `teralyst status` uses:', ...show, '', `I recommend ${code(recommended.path)}: it changes often, so lessons come quickly (${why}).`];
 }
 

@@ -11,6 +11,15 @@ import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.
 const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 export const isOwn = (path) => !notOwn.test(path);
 
+// A script that a playbook asks a team to copy. A copy counts as in use only when a workflow, a package script or another script names it.
+// Tests and documents that name it do not run it. Returns { path, usedBy }, or undefined without a copy. It throws when the repository cannot be searched.
+export function copiedScript({ files, grep: search }, name) {
+  const path = files.find((file) => isOwn(file) && (file === name || file.endsWith(`/${name}`)));
+  if (!path) return undefined;
+  const named = search(name.replaceAll('.', String.raw`\.`), '.').find((hit) => hit.path !== path && isOwn(hit.path) && !isTestFile(hit.path) && !/\.(?:mdx?|txt|rst|adoc)$/i.test(hit.path));
+  return { path, usedBy: named?.path };
+}
+
 export const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 // What a command or script checks. quiet-check reads scripts with the same patterns.

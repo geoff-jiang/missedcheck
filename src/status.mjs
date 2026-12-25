@@ -90,7 +90,7 @@ function formatMerged(merged) {
 function formatAreas(areas) {
   if (areas.missing) return [unknown({ missing: plain(areas.missing) })];
   return [
-    ...areas.areas.map((area) => `- ${code(area.path)}${area.lane ? ` (${area.lane})` : ''}: ${area.merged} merged${area.docs ? `, ${area.docs} of documentation only` : ''}, ${count(area.lines, 'line')}, ${count(area.fixes, 'fix', 'fixes')}, ${count(area.reverts, 'revert')}, ${area.reworked} reworked within 14 days`),
+    ...areas.areas.map((area) => `- ${code(area.path)}${area.lane ? ` (${area.lane})` : ''}: ${area.merged} merged${area.docs ? `, ${area.docs} of documentation only` : ''}, ${count(area.lines, 'line')}, ${count(area.fixes, 'fix', 'fixes')}${area.fixesInside ? ` (and ${count(area.fixesInside, 'fix commit')} inside merged branches)` : ''}, ${count(area.reverts, 'revert')}, ${area.reworked} reworked within 14 days`),
     ...(areas.reworkMissing ? [`Rework is unknown: ${plain(areas.reworkMissing)}.`] : areas.unread ? [`${count(areas.unread, 'fix', 'fixes')} could not be checked for rework in time.`] : []),
     ...areas.stopped.map((why) => `Stopped early: ${plain(why)}.`),
     'Rework means that a later fix changed lines written at most 14 days before it.',
