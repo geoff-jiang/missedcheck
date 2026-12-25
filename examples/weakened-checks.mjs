@@ -57,24 +57,28 @@ const hooks = /(?:^|\/)\.husky\//;
 const isConfig = (path) => hooks.test(path) || configs.some((pattern) => pattern.test(path.replace(/^.*\//, "")));
 
 // What a package.json says that loosens no check: what describes the package, and plain versions. A package swapped for another one with `npm:` or a URL is not a version.
-// `type`, `types` and `main` are left out, because a script can have those names.
-const describes = /^(?:name|version|description|author|license|homepage|bugs|url|email|private|packageManager)$/;
-const version = /^"(?:(?:workspace|catalog):[^"]*|[~^<>=v\s]*\d+\.[\w.*+\s|<>=~^-]*|[~^<>=]+\d+|\*|latest)"$/;
+// `type`, `types`, `main`, `version` and `license` are left out, because a script can have those names. A version is known by its value.
+const describes = /^(?:name|description|author|homepage|bugs|url|email|private|packageManager)$/;
+// A number alone, such as "10.5" or "10.5 kB", can be a limit.
+const range = String.raw`(?:[~^<>=]+\s*v?\d[\w.*+-]*|v?\d+\.\d+\.\d[\w.+-]*|\d+(?:\.\d+)?\.[x*])`;
+const version = new RegExp(String.raw`^"(?:(?:workspace|catalog):[^"]*|\*|latest|${range}(?:(?:\s*\|\|\s*|\s-\s|\s+)${range})*)"$`);
 
-// Whether a patch to a settings file changes a setting. Comments and spacing do not. In a package.json neither do the lines above, or a script that was not there before.
+// Whether a patch to a settings file changes a setting. Comments and spacing do not, in JSON and JavaScript. In YAML, Python or a Makefile they can.
+// Each place is judged alone, because a rule that moves to another block is a rule for other files. In a package.json neither do the lines above, or a new script.
 function changesSettings(path, patch) {
-  if (!patch) return true;
-  const lines = patchLines(patch).filter((text) => /^[+-]\s*(?!\/\/)\S/.test(text));
-  const side = (sign) => lines.filter((text) => text[0] === sign).map((text) => text.slice(1).replace(/\s+/g, "")).join("\n");
-  if (side("+") === side("-")) return false;
-  if (!/(?:^|\/)package\.json$/.test(path)) return true;
-  const entry = (text) => /^.\s*"([^"]+)"\s*:\s*(.+?),?\s*$/.exec(text) ?? [];
-  const removed = new Set(lines.filter((text) => text[0] === "-").map((text) => entry(text)[1]));
+  if (!patch || !/\.(?:jsonc?|[cm]?[jt]s)$/.test(path)) return true;
+  const lines = patch.split(/\n(?![+\-\\])/).flatMap((place) => {
+    const changed = patchLines(place).filter((text) => /^[+-]\s*(?!\/\/)\S/.test(text));
+    const side = (sign) => changed.filter((text) => text[0] === sign).map((text) => text.slice(1).replace(/\s+/g, "")).join("\n");
+    return side("+") === side("-") ? [] : changed;
+  });
+  if (!/(?:^|\/)package\.json$/.test(path)) return lines.length > 0;
   return lines.some((text) => {
-    const [, key, value] = entry(text);
+    // One entry with nothing else on its line.
+    const [, key, value] = /^.\s*"([^"]+)"\s*:\s*((?:(?!"\s*:).)+)$/.exec(text.trimEnd().replace(/,$/, "")) ?? [];
     if (!key) return !/^.[\s{}[\],]*$/.test(text);
-    // npm runs pre and post scripts by itself, around scripts that were already there.
-    const newScript = text[0] === "+" && !removed.has(key) && /^"\S+ .*"$/.test(value) && !/^(?:pre|post)/.test(key);
+    // npm runs pre, post and install scripts by itself, and `yarn eslint` runs a script called eslint instead of the tool.
+    const newScript = text[0] === "+" && /^"\S+ .*"$/.test(value) && !/^(?:pre|post|install$)/.test(key) && !value.startsWith(`"${key} `);
     const section = /[dD]ependencies$/.test(key) && /^\{\s*\}?$/.test(value);
     return !(describes.test(key) || version.test(value) || section || newScript);
   });
