@@ -74,6 +74,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `show-your-work` | Screen changes merge without a picture |
 | `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
 | `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
+| `boundaries` | Workspaces import each other by file path, or an Electron renderer can import main-process code, and no tool checks it |
 
 ## Commands
 
