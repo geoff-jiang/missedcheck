@@ -213,6 +213,7 @@ A real run showed which facts each one gives:
 
 Anything else is unknown, and unknown never opens an issue. Facts from Actions runs need `actions: read`,
 which the file does not grant. Add it only if a playbook that reads runs matters to you.
+
 The job needs a full clone (`fetch-depth: 0`), because commit history on a shallow clone is incomplete.
 It installs Teralyst outside the checkout and never runs your code or installs your dependencies.
 
@@ -220,8 +221,8 @@ Two runs at the same moment are kept apart by the workflow's `concurrency` group
 listed right before one is written. Two runs from different places, such as your laptop and the job, could
 still both open the same issue if they list at the same instant. Delete the extra one.
 
-To remove it, delete `.github/workflows/teralyst.yml`. The issues stay, so close them or delete the
-`teralyst` label to find them. GitHub also pauses scheduled workflows after 60 days without activity in the repository.
+To remove it, delete `.github/workflows/teralyst.yml`. The issues stay. Filter by the
+`teralyst` label to find and close them. GitHub also pauses scheduled workflows after 60 days without activity in the repository.
 
 ### Find checks worth adding
 
