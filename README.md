@@ -147,6 +147,8 @@ checked again.
   and shortcuts, not a determined insider.
 - Someone working alone gets advice only, because GitHub does not let anyone approve their own pull
   request, unless their agent has its own account.
+- For a pull request that a workflow opened with its own token, GitHub does not start the check when proof is ready.
+  Approve after the proof is there, or run "Teralyst lane" once from the Actions tab. Until then it stays blocked.
 - Merge queues are not supported: a queue never gets `teralyst/lane` for its own commits.
 - On a private repository whose plan has no rulesets, the check runs and only advises.
 
