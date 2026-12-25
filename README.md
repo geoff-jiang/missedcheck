@@ -87,6 +87,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `one-command-setup` | The app needs a database or many variables, and nothing sets it up |
 | `show-your-work` | Screen changes merge without a picture |
 | `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
+| `smaller-prs` | 30% or more of the recent merged pull requests change more than 400 lines, and nothing limits the size |
 | `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
 
 ## Commands
