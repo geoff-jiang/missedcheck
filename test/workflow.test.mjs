@@ -76,6 +76,10 @@ test('tests are found however a workflow calls them', () => {
 test('release workflows and default pull request types raise no question', () => {
   assert.equal(status({ top: 'permissions: write-all', run: 'npm test && npm publish' }), 'unsupported');
   assert.equal(status({ top: 'permissions: write-all', run: 'npm test && docker push acme/app' }), 'unsupported', 'pushing an image is a release');
+  const after = (step, job = 'env: { T: "${{ secrets.T }}" }') => inspectWorkflow(`${workflow({ job })}      - ${step}\n`, scripts).status;
+  for (const step of ['{ uses: docker/build-push-action@v6, with: { push: true } }', 'run: docker buildx build --push .', 'uses: cloudflare/wrangler-action@v3', 'run: vercel --prod', 'run: twine upload dist/*', 'uses: changesets/action@v1', 'uses: peaceiris/actions-gh-pages@v4']) assert.equal(after(step), 'unsupported', step);
+  assert.equal(after('run: docker login ghcr.io -p ${{ secrets.GITHUB_TOKEN }}', ''), 'unsupported', 'the token may be allowed to write');
+  for (const [step, job] of [['{ uses: docker/build-push-action@v6, with: { push: false } }'], ['run: docker login ghcr.io -p ${{ secrets.GITHUB_TOKEN }}', 'permissions: { packages: read }']]) assert.equal(after(step, job), 'unclear', step);
   const typed = inspectWorkflow(workflow({ on: '{ pull_request: { types: [opened, synchronize] } }' }), scripts);
   assert.deepEqual(typed.reasons, []);
   assert.equal(typed.uncertain, false);
