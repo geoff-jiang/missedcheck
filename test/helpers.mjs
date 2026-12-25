@@ -4,8 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stringify } from 'yaml';
 
-const binary = fileURLToPath(new URL('../bin/missedcheck.mjs', import.meta.url));
+const binary = fileURLToPath(new URL('../bin/teralyst.mjs', import.meta.url));
 export const workflow = '.github/workflows/check.yml';
 export const testWorkflow = `name: Check
 on:
@@ -25,11 +26,11 @@ jobs:
 // Without this, a nested `node --test` skips its files and always passes.
 const { NODE_TEST_CONTEXT, ...environment } = process.env;
 
-export function run(cwd, command, args, input) {
+export function run(cwd, command, args, input, extraEnvironment = {}) {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
-    env: { ...environment, CI: 'true' },
+    env: { ...environment, CI: 'true', ...extraEnvironment },
     input,
   });
   if (result.error) throw result.error;
@@ -49,7 +50,7 @@ export function write(repo, path, text) {
 }
 
 export function fixture(t) {
-  const repo = mkdtempSync(join(tmpdir(), 'missedcheck-fixture-'));
+  const repo = mkdtempSync(join(tmpdir(), 'teralyst-fixture-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   git(repo, 'init', '-q');
   git(repo, 'config', 'user.name', 'Verification Fixture');
@@ -90,4 +91,105 @@ jobs:
 
 export function cli(repo, ...args) {
   return run(repo, process.execPath, [binary, ...args]);
+}
+
+export function cliWith(repo, extraEnvironment, ...args) {
+  return run(repo, process.execPath, [binary, ...args], undefined, extraEnvironment);
+}
+
+// Stages and commits everything, optionally at a given date.
+export function commitAll(repo, message, date) {
+  git(repo, 'add', '-A');
+  const environmentDate = date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {};
+  const result = run(repo, 'git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'commit', '-qm', message, '--allow-empty'], undefined, environmentDate);
+  assert.equal(result.status, 0, result.stderr);
+  return git(repo, 'rev-parse', 'HEAD');
+}
+
+// Writes a workflow file from a plain object.
+export function writeWorkflow(repo, file, workflow) {
+  write(repo, `.github/workflows/${file}`, stringify({ name: file, ...workflow }));
+}
+
+// A pull request workflow whose jobs run one command each: { test: 'npm test', lint: 'npm run lint' }.
+export const pullRequestJobs = (commands, extra = {}) => ({
+  on: extra.on ?? 'pull_request',
+  jobs: Object.fromEntries(Object.entries(commands).map(([id, command]) => [id, { 'runs-on': 'ubuntu-latest', steps: [{ run: command }], ...extra[id] }])),
+});
+
+// A repo that tests on pull requests, with `pullRequestJobs` in .github/workflows/ci.yml in place of the push-only check workflow.
+export function pullRequestFixture(t, commands = { test: 'npm test' }, extra) {
+  const repo = fixture(t);
+  git(repo, 'rm', '-q', workflow);
+  writeWorkflow(repo, 'ci.yml', pullRequestJobs(commands, extra));
+  commitAll(repo, 'Test pull requests');
+  return repo;
+}
+
+const denied = (message) => new Error(`gh could not read them: ${message}`);
+const notOffered = 'Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
+
+// Answers the way GitHub does, for facts({ github }). Every call is kept in `requests`.
+// required: { classic: ['name'], rules: ['name'] }, or 'refused', or 'not offered' (private repository, free plan).
+// pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, ... }]
+export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [] } = {}) {
+  const requests = [];
+  const node = (pr) => ({
+    title: 'A change', body: '', updatedAt: pr.mergedAt, ...pr,
+    author: { login: pr.author ?? 'someone', __typename: pr.bot ? 'Bot' : 'User' }, mergedBy: { login: pr.mergedBy ?? 'maintainer' },
+    reviews: { nodes: (pr.reviewers ?? []).map((login) => ({ author: { login } })) },
+    commits: { nodes: [{ commit: { statusCheckRollup: pr.checks ? { state: pr.checks } : null } }] },
+    files: { totalCount: pr.filesTotal ?? (pr.files ?? []).length, nodes: pr.files ?? [] },
+  });
+  return {
+    owner: 'acme',
+    name: 'widgets',
+    requests,
+    rest(path) {
+      requests.push(path);
+      if (path === 'repos/acme/widgets') return { default_branch: branch, private: required === 'not offered' };
+      if (required === 'refused') throw denied('Resource not accessible (HTTP 403)');
+      if (path === `repos/acme/widgets/branches/${branch}`) return { name: branch, protection: { enabled: Boolean(required.classic), required_status_checks: { contexts: required.classic ?? [] } } };
+      if (required === 'not offered') throw denied(notOffered);
+      if (path === `repos/acme/widgets/rules/branches/${branch}`) {
+        return [{ type: 'deletion' }, ...(required.rules ? [{ type: 'required_status_checks', parameters: { required_status_checks: required.rules.map((context) => ({ context })) } }] : [])];
+      }
+      throw denied(`Not Found (HTTP 404) for ${path}`);
+    },
+    graphql(query, { after } = {}) {
+      requests.push(`graphql after=${after ?? ''}`);
+      const ordered = pullRequests.map(node).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      const start = Number(after ?? 0);
+      const nodes = ordered.slice(start, start + 50);
+      return { pullRequests: { nodes, pageInfo: { hasNextPage: start + 50 < ordered.length, endCursor: String(start + 50) } } };
+    },
+  };
+}
+
+// Puts a `gh` on the PATH that answers from fakeGitHub(options), so the command line can be run without the network.
+// Returns the environment to pass to cliWith. The repo needs an origin remote on github.com.
+export function fakeGh(t, options) {
+  const directory = mkdtempSync(join(tmpdir(), 'teralyst-gh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(join(directory, 'answers.json'), JSON.stringify(options));
+  writeFileSync(join(directory, 'shim.mjs'), `import { readFileSync } from 'node:fs';
+import { fakeGitHub } from ${JSON.stringify(import.meta.url)};
+const github = fakeGitHub(JSON.parse(readFileSync(${JSON.stringify(join(directory, 'answers.json'))}, 'utf8')));
+const [, ...args] = process.argv.slice(2);
+try {
+  if (args[0] === 'graphql') {
+    const variables = Object.fromEntries(args.filter((_, index) => args[index - 1] === '-f').map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)]));
+    process.stdout.write(JSON.stringify({ data: { repository: github.graphql(variables.query, variables) } }));
+  } else process.stdout.write(JSON.stringify(github.rest(args[0])));
+} catch (error) {
+  process.stderr.write(error.message.replace(/^gh could not read them: /, '') + '\\n');
+  process.exit(1);
+}
+`);
+  writeFileSync(join(directory, 'gh'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(join(directory, 'shim.mjs'))} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${directory}:${process.env.PATH}` };
+}
+
+export function addOrigin(repo) {
+  git(repo, 'remote', 'add', 'origin', 'https://github.com/acme/widgets.git');
 }

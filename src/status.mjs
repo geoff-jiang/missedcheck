@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { audit, git, instructionFile, localChecks, missingScripts, openRevision, otherCi, packageManagerOf, readPackage } from './audit.mjs';
 import { testWorkflow } from './create.mjs';
 import { choicesPath, findNew, readChoices } from './choices.mjs';
+import { readRequired } from './github.mjs';
 import { gh, gitHubRepository, openGitHub } from './history.mjs';
 import { availableCommands, command as self } from './hook.mjs';
 import { scriptsReachedBy } from './workflow.mjs';
@@ -32,18 +33,8 @@ export function readGitHub(root) {
   } catch (error) {
     return { required: { missing: error.message }, lastMerged: { missing: error.message } };
   }
-  const path = `repos/${repository.owner}/${repository.name}`;
   try {
-    const classic = gh(`${path}/branches/${encodeURIComponent(branch)}`).protection?.required_status_checks?.contexts ?? [];
-    let rules = [];
-    try {
-      rules = gh(`${path}/rules/branches/${encodeURIComponent(branch)}`);
-    } catch (error) {
-      if (!/upgrade to github/i.test(error.message)) throw error;
-      return { required: { unavailable: true, branch }, lastMerged };
-    }
-    const checks = rules.filter(({ type }) => type === 'required_status_checks').flatMap(({ parameters }) => parameters.required_status_checks.map(({ context }) => context));
-    return { required: { branch, names: [...new Set([...classic, ...checks])] }, lastMerged };
+    return { required: readRequired(gh, repository, branch), lastMerged };
   } catch (error) {
     return { required: { missing: error.message }, lastMerged };
   }
@@ -61,8 +52,8 @@ function finishHook({ files, read }, { hookRecommendations }) {
   }
   if (settings.disableAllHooks) return fail(name, '.claude/settings.json turns all hooks off', 'Remove "disableAllHooks" from .claude/settings.json.');
   const commands = [settings.hooks?.Stop ?? []].flat().flatMap((group) => group?.hooks ?? []).map(({ command }) => command ?? '');
-  if (commands.some((command) => command.includes('.claude/hooks/missedcheck.mjs'))) {
-    return files.includes('.claude/hooks/missedcheck.mjs') ? pass(name, 'the missedcheck hook is installed')
+  if (commands.some((command) => command.includes('.claude/hooks/teralyst.mjs'))) {
+    return files.includes('.claude/hooks/teralyst.mjs') ? pass(name, 'the teralyst hook is installed')
       : fail(name, 'the settings point to a hook script that is not committed', fix);
   }
   return commands.length ? unknown(name, 'another finish hook exists, and this tool cannot tell whether it blocks', 'Make a check fail, ask Claude to finish, and see whether it is sent back.')

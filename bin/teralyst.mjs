@@ -7,13 +7,15 @@ import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
+import { formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
 
-const usage = `Usage: missedcheck <command> [checkout] [options]
+const usage = `Usage: teralyst <command> [checkout] [options]
 
-Tell your coding agent: "Run missedcheck start and walk me through it."
+Tell your coding agent: "Run teralyst start and walk me through it."
 
 Commands:
   start    Print a guide for your coding agent, based on what this repository is missing
+  suggest  Print the first improvement that fits this repository, with steps for your coding agent
   status   Say what protects this repository, what does not, and what to do next
   handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
   audit    List the checks, hooks, and instructions in a revision (--json for data)
@@ -32,7 +34,8 @@ Options:
   --finish <command>   Check that must pass before the agent finishes (repeatable)
   --edit <command>     Check to run on each edited file; the path is added at the end
   --keep-existing      Keep a finish hook the repository already has
-  --json               Print the audit or status as JSON
+  --all                With suggest: list every playbook as applies, does not apply or unknown
+  --json               Print the audit, status or suggestion as JSON
   --help               Show this help
 
 Exit codes: 0 done, 1 error, 2 a maintainer decision is needed
@@ -51,6 +54,7 @@ function main() {
       finish: { type: 'string', multiple: true },
       edit: { type: 'string' },
       'keep-existing': { type: 'boolean' },
+      all: { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -59,8 +63,9 @@ function main() {
   const [command, ...rest] = positionals;
   const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
   const [directory = '.', ...extra] = rest;
-  if (!['start', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
-  if (values.json && !['audit', 'status'].includes(command)) throw new Error('--json only applies to audit and status');
+  if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (values.json && !['audit', 'status', 'suggest'].includes(command)) throw new Error('--json only applies to audit, status and suggest');
+  if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
   if (values.workflow !== undefined && command !== 'patch') throw new Error('--workflow only applies to patch');
   if ((values.create || values['no-other-tests']) && command !== 'patch') throw new Error('--create and --no-other-tests only apply to patch');
   if ((values['no-other-tests'] || values.before || values.run) && !values.create) throw new Error('--no-other-tests, --before, and --run only apply to patch --create');
@@ -80,6 +85,11 @@ function main() {
     return;
   }
   if (command === 'start') return process.stdout.write(formatGuide(readGuide(directory, values.ref)));
+  if (command === 'suggest') {
+    const result = suggest(directory, { ref: values.ref, all: values.all });
+    process.stdout.write(values.json ? `${JSON.stringify(result, null, 2)}\n` : values.all ? formatAll(result) : formatSuggestion(result));
+    return;
+  }
   if (command === 'handoff') return process.stdout.write(formatHandoff(handoff, readGuide(directory, values.ref)));
   if (command === 'status') {
     const status = readStatus(directory, values.ref);

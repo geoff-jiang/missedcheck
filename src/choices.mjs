@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { git } from './audit.mjs';
 import { isTestScript } from './workflow.mjs';
 
-export const choicesPath = 'missedcheck.json';
+export const choicesPath = 'teralyst.json';
 
 const allowed = { level: [1, 2, 3, 4], oldProblems: ['block-new', 'fix-now'], comments: ['none', 'noise', 'all'] };
 const codeFile = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/;

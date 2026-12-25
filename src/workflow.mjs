@@ -59,7 +59,7 @@ function readStep(run, scripts) {
 }
 
 // "npm run ${{ matrix.task }}" becomes one line per task the matrix lists.
-function expandMatrix(run, matrix) {
+export function expandMatrix(run, matrix) {
   return run.split('\n').flatMap((line) => {
     const key = line.match(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/)?.[1];
     const values = [...asList(matrix?.[key]), ...asList(matrix?.include).map((entry) => entry?.[key])].filter((value) => typeof value === 'string');
@@ -99,7 +99,7 @@ export function pullRequestCommands(text, scripts, anyEvent = false) {
   return parts.join('\n');
 }
 
-function eventMap(on) {
+export function eventMap(on) {
   if (typeof on === 'string') return { [on]: null };
   if (Array.isArray(on)) return Object.fromEntries(on.map((event) => [event, null]));
   return on ?? {};

@@ -1,5 +1,5 @@
 {
-  "name": "missedcheck",
+  "name": "teralyst",
   "version": "0.1.0",
   "description": "Find gaps in how a repo checks its changes, and print small patches to close them",
   "keywords": [
@@ -17,17 +17,18 @@
   },
   "type": "module",
   "bin": {
-    "missedcheck": "bin/missedcheck.mjs"
+    "teralyst": "bin/teralyst.mjs"
   },
   "files": [
     "bin/",
-    "src/"
+    "src/",
+    "examples"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "prepublishOnly": "npm test"
   },
   "dependencies": {

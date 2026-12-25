@@ -225,7 +225,7 @@ For each new check, plant a small bug that it should catch, run it, and see it f
 A session loads hooks when it starts, so yours may not have the new one. Run the finish hook yourself with a planted bug. It should print a "block" decision:
 
 \`\`\`sh
-echo "{\\"session_id\\":\\"proof\\",\\"cwd\\":\\"$PWD\\"}" | node .claude/hooks/missedcheck.mjs finish
+echo "{\\"session_id\\":\\"proof\\",\\"cwd\\":\\"$PWD\\"}" | node .claude/hooks/teralyst.mjs finish
 \`\`\`
 
 ## 6. Block merging, only after a separate yes

@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# missedcheck
+# Teralyst
 
 Makes your repo safer for coding agents, with your own agent as the guide.
 
@@ -35,7 +35,7 @@ and the setup took 2 to 7 minutes.
 
 ## See where you stand
 
-`missedcheck status` reads your repo and changes nothing. It never guesses: what it can't
+`teralyst status` reads your repo and changes nothing. It never guesses: what it can't
 check is "unknown". Merge rules are read with the [GitHub CLI](https://cli.github.com).
 
 ```text
@@ -46,10 +46,10 @@ SAFETY: not protected yet
   FAIL     A failing check blocks merging: main requires no checks
 
 NEXT: Claude runs your checks before finishing
-  missedcheck hook --finish 'npm run verify' > hook.patch
+  teralyst hook --finish 'npm run verify' > hook.patch
 ```
 
-Run it again as the project grows. Your choices are kept in `missedcheck.json`, so it can list
+Run it again as the project grows. Your choices are kept in `teralyst.json`, so it can list
 new folders without tests and risky areas that changed a lot.
 
 It also finds instructions Claude never sees. A `CLAUDE.md` at the root
@@ -60,6 +60,7 @@ It also finds instructions Claude never sees. A `CLAUDE.md` at the root
 | Command | What it does | Seen working |
 | --- | --- | --- |
 | `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
+| `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data | [Tests](test/suggest.test.mjs) |
 | `status` | Says what protects your repo, what doesn't, and the next step | [Tests](test/status.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
@@ -89,15 +90,15 @@ npm install --global github:geoff-jiang/missedcheck
 Then, in the repo you want to check:
 
 ```sh
-missedcheck audit                  # what checks, hooks, and instructions exist
-missedcheck patch > upgrade.patch  # propose the change
+teralyst audit                  # what checks, hooks, and instructions exist
+teralyst patch > upgrade.patch  # propose the change
 git apply --check upgrade.patch && git apply upgrade.patch
 ```
 
 If no workflow tests pull requests at all, write one:
 
 ```sh
-missedcheck patch --create > tests.patch
+teralyst patch --create > tests.patch
 ```
 
 It uses your package manager and your `test` script. First it looks at the checks on
@@ -113,7 +114,7 @@ the tests don't pass for a new contributor either.
 If `audit` lists checks that pull requests skip, make sure they pass today, then add them:
 
 ```sh
-missedcheck patch --create --run lint --run typecheck > checks.patch
+teralyst patch --create --run lint --run typecheck > checks.patch
 ```
 
 It stays silent when it can't read everything your workflows run, for example Turborepo
@@ -128,7 +129,7 @@ the audit says so.
 from, and prints the command to paste. For example:
 
 ```sh
-missedcheck hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
+teralyst hook --finish 'just verify' --edit 'pnpm exec biome check' > hook.patch
 git apply hook.patch
 ```
 
@@ -151,10 +152,28 @@ The patch adds one script and entries in `.claude/settings.json`. Your other
 hooks stay, except exact duplicates, which it names. It affects everyone who uses
 Claude Code in the repo. macOS and Linux only.
 
+### Get one suggestion
+
+```sh
+teralyst suggest          # the first suggestion that applies
+teralyst suggest --all    # every playbook: applies, does not apply, or unknown, with the reason
+```
+
+Each suggestion is a playbook: why it applies here, with numbers read from your repo,
+steps for your own coding agent, a proof, and an undo. The first one is `require-checks`:
+a pull request cannot merge while its tests, type check or lint fail.
+
+Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
+checkout, or use AI. A fact that cannot be read is "unknown", and unknown never prompts a
+suggestion. Pull requests and required checks come from the [GitHub CLI](https://cli.github.com),
+and commit history needs a full clone, not a shallow one. Bot pull requests and vendored,
+generated, example, fixture and template files are left out. "Recent" means the last 60 merged
+pull requests or 90 days, whichever is fewer. Pull request titles and bodies are never printed.
+
 ### Find checks worth adding
 
 ```sh
-missedcheck history > history.md
+teralyst history > history.md
 ```
 
 Collects written rules, repeated fixes, reverts, and review comments, with
@@ -170,7 +189,7 @@ The other commands read committed files only. The CLI never edits the checkout o
 
 `patch` exits with code 2 when it needs a decision, for example when a workflow
 uses secrets or two workflows qualify. Pass `--workflow <path>` to decide. To get
-help from your coding agent first, share the output of `missedcheck advice`.
+help from your coding agent first, share the output of `teralyst advice`.
 It contains file paths, job names, and the first words of commands, but no other file contents.
 
 ## Develop
