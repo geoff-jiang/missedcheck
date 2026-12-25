@@ -249,5 +249,7 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
     }),
     ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
+    // The same pull requests with every file, because the size limit of the lane check counts files that `pullRequests` leaves out as copies.
+    pullRequestSizes: needGitHub((connection) => readPullRequests(connection.graphql)),
   };
 }

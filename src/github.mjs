@@ -64,7 +64,7 @@ const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String
         mergedBy { login __typename }
         reviews(first: 20) { nodes { author { login __typename } } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-        files(first: 100) { totalCount nodes { path additions deletions } }
+        files(first: 100) { totalCount nodes { path additions deletions changeType } }
       }
     }
   }

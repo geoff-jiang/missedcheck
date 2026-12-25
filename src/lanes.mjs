@@ -6,6 +6,7 @@ import { weakenedChecks } from '../examples/weakened-checks.mjs';
 //   judgeApprovals({ reviews, head, author, written, access }) -> { approvers, ignored }
 //   judgeProof(areas, artifacts, head, now)         -> [{ area, name, found, why }]
 //   proofName(area)                                 -> the artifact name that is proof for an area
+//   changedLines(files)                             -> the lines counted for the size limit
 // `files` are GitHub's pull request files, `reviews` its reviews, `artifacts` its Actions artifacts.
 // Anything that could not be read must not be passed as if it were empty: pass `rules: undefined` only for "no teralyst.json".
 
@@ -83,6 +84,10 @@ export const areaOf = (path, areas) => areas.filter((area) => covers(area.path, 
 export const lockfile = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|pubspec\.lock|Podfile\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
 export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated|min)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
 
+// The lines a change counts for the size limit: added and deleted, in every file but lock files and generated files.
+// `files` need a `filename`, and `additions` and `deletions` when the file has any.
+export const changedLines = (files) => files.filter(({ filename }) => !lockfile.test(filename) && !generated.test(filename)).reduce((sum, file) => sum + (file.additions ?? 0) + (file.deletions ?? 0), 0);
+
 // What is wrong with the listing GitHub gave, or undefined. Counts from GitHub are trusted only when they agree.
 function listingProblem(files, changedFiles) {
   if (!Number.isSafeInteger(changedFiles)) return { why: 'GitHub did not say how many files changed' };
@@ -121,7 +126,7 @@ export function pickLane({ files, changedFiles, rules, moved = false }) {
   if (outside.size) person({ kind: 'outside', paths: [...outside] });
   const weakened = weakenedChecks(known);
   if (weakened.length) person({ kind: 'weakened', files: weakened });
-  const lines = known.filter(({ filename }) => !lockfile.test(filename) && !generated.test(filename)).reduce((sum, file) => sum + (file.additions ?? 0) + (file.deletions ?? 0), 0);
+  const lines = changedLines(known);
   if (lines > sizeLimit) person({ kind: 'size', lines, limit: sizeLimit });
   for (const [path, lane] of touched) reasons.push({ kind: 'area', path, lane });
 
