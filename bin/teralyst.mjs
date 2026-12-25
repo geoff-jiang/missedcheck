@@ -105,7 +105,7 @@ function main() {
   }
   if (command === 'suggest' && values.open) {
     const done = openSuggestion(directory, { ref: values.ref });
-    process.stdout.write(formatOpened(done, formatSuggestion(done.result)));
+    process.stdout.write(formatOpened(done, done.result.suggestion ? undefined : formatSuggestion(done.result)));
     return;
   }
   if (command === 'suggest') {

@@ -170,6 +170,8 @@ permissions:
   contents: read
   issues: write
   pull-requests: read
+  checks: read
+  statuses: read
 
 concurrency:
   group: teralyst
