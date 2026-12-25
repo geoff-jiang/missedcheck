@@ -75,6 +75,26 @@ that applies, with why it applies here (numbers read from your repo), steps for 
 how to prove it works, and how to undo it. `--all` lists every playbook as applies, does not apply
 or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives data.
 
+| Playbook | Suggested when |
+| --- | --- |
+| `require-checks` | A pull request can merge while its tests, types or lint fail |
+| `check-instructions` | `AGENTS.md` or `CLAUDE.md` names files or scripts that don't exist, or is too long |
+| `guard-one-way-doors` | Migrations, login, billing or workflows have no owner who must review them |
+| `stop-hidden-flakes` | Tests pass on a retry and nobody is told |
+| `protect-the-tests` | Many commits add a skip or a silence, or delete a test while its code stays, and no check sends them to a person |
+| `fix-needs-failing-test` | Many bug fixes merge without a test |
+| `freeze-old-problems` | ESLint or Oxlint lets lint pass with many warnings, and no file holds the old ones |
+| `ban-pattern` | Reviewers keep asking for the same thing. `suggest` never raises this one: your agent does, from `teralyst history` |
+| `quiet-check` | Lint, types and tests have no single command |
+| `one-command-setup` | The app needs a database or many variables, and nothing sets it up |
+| `show-your-work` | Screen changes merge without a picture |
+| `boundaries` | Workspaces import each other by file path, or an Electron renderer can import main-process code, and no tool checks it |
+| `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
+| `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
+| `check-before-finishing` | Agent settings are committed, and no Stop hook runs a test, lint or type command |
+| `no-new-any` | New code adds `any` types to TypeScript, and nothing stops it |
+| `smaller-prs` | 30% or more of the recent merged pull requests change more than 400 lines, and nothing limits the size |
+
 Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
 checkout, or use AI. A fact that cannot be read is "unknown", and unknown never prompts a
 suggestion. Pull requests and required checks come from the GitHub CLI, and history needs a full

@@ -36,7 +36,7 @@ test('the new workflow installs with the package manager the repository uses', (
   assert.deepEqual(steps({ 'package-lock.json': '' }), ['actions/checkout@v7', 'actions/setup-node@v7', 'npm ci', 'npm run test']);
   assert.deepEqual(steps({ 'pnpm-lock.yaml': '' }, { packageManager: 'pnpm@11.0.0' }).slice(1, 4), ['pnpm/action-setup@v6', 'actions/setup-node@v7', 'pnpm install --frozen-lockfile']);
   assert.deepEqual(steps({ 'yarn.lock': '# yarn lockfile v1' }).slice(2), ['yarn install --frozen-lockfile', 'yarn run test']);
-  assert.deepEqual(steps({ 'yarn.lock': '__metadata:' }).slice(2), ['corepack enable', 'yarn install --immutable', 'yarn run test']);
+  assert.deepEqual(steps({ 'yarn.lock': '__metadata:' }).slice(2), ['npm install --global corepack && corepack enable', 'yarn install --immutable', 'yarn run test']);
   assert.deepEqual(steps({ 'bun.lock': '' }).slice(1), ['oven-sh/setup-bun@v2', 'actions/setup-node@v7', 'bun install --frozen-lockfile', 'bun run test']);
   assert.match(testWorkflow(source({ 'package-lock.json': '', '.nvmrc': '24' }), {}), /node-version-file: \.nvmrc/);
   const before = ['npm run build: all', 'echo "$HOME"'];

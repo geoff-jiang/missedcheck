@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { playbooks } from '../src/playbooks/index.mjs';
 import { cli, fixture } from './helpers.mjs';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
@@ -28,4 +29,9 @@ test('every command and flag the README names is one the help lists', (t) => {
 test('the README names no playbook count and none of the removed commands', () => {
   assert.doesNotMatch(readme, /\b(?:nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|\d+) playbooks\b/i);
   assert.doesNotMatch(readme, /teralyst (?:audit|advice|handoff)|\blevel [1-4]\b/i);
+});
+
+test('the README lists every playbook once, in the order they are suggested', () => {
+  const rows = [...readme.matchAll(/^\| `([a-z-]+)` \| /gm)].map(([, name]) => name).filter((name) => playbooks.some((playbook) => playbook.name === name));
+  assert.deepEqual(rows, playbooks.map(({ name }) => name));
 });
