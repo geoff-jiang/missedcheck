@@ -101,8 +101,8 @@ test('only the latest 40 migrations count, and Prisma orders folders by name as 
   assert.match(detect(old).because, /none of the latest 40 migrations/);
   const recent = prismaRepo(t, { '20230101000000_old_index': index('User'), ...numbered(39, '-- nothing\n') });
   assert.equal(detect(recent).applies, true);
-  // 15 digits is a typo for a 2024 timestamp. As text it sorts before 2025, as a number it would sort after.
-  const typo = prismaRepo(t, { '202401011111111_typo': index('User'), ...numbered(40, '-- nothing\n'), '20250101000000_ok': '-- nothing\n' });
+  // 15 digits is a typo for a 2023 timestamp. As text it is the oldest, as a number it would be the newest.
+  const typo = prismaRepo(t, { '202301011111111_typo': index('User'), ...numbered(40, '-- nothing\n') });
   assert.match(detect(typo).because, /none of the latest 40/);
 });
 
@@ -158,15 +158,12 @@ test('each folder is decided on its own: a Postgres folder still counts next to 
 test('migrations are read in version order, not text order, and Flyway-style names work', (t) => {
   const repo = fixture(t);
   write(repo, 'package.json', JSON.stringify({ name: 'x', dependencies: { pg: '8' } }));
-  for (let number = 1; number <= 41; number++) write(repo, `db/migration/V${number}__x.sql`, number === 2 ? 'ALTER TABLE a DROP COLUMN b;\n' : '-- nothing\n');
+  for (let number = 1; number <= 42; number++) write(repo, `db/migration/V${number}__x.sql`, number === 2 ? 'ALTER TABLE a DROP COLUMN b;\n' : '-- nothing\n');
   commitAll(repo, 'Flyway');
-  // As text V2 comes after V10 and V41, so a text sort would keep it in the latest 40.
+  // As text V2 comes after V19, so a text sort would still keep it in the latest 40.
   assert.match(detect(repo).because, /none of the latest 40/);
-  write(repo, 'db/migration/V42__x.sql', '-- nothing\n');
-  commitAll(repo, 'V42');
-  assert.match(detect(repo).because, /none of the latest 40/);
-  git(repo, 'rm', '-q', 'db/migration/V1__x.sql');
-  commitAll(repo, 'Fewer than 41');
+  git(repo, 'rm', '-q', 'db/migration/V1__x.sql', 'db/migration/V42__x.sql');
+  commitAll(repo, 'Fewer than 42');
   assert.equal(detect(repo).applies, true);
 });
 
@@ -184,7 +181,7 @@ test('without a sign of the database the answer is unknown, and a driver is the 
   const repo = fixture(t);
   write(repo, 'db/migrations/001_a.sql', 'ALTER TABLE a DROP COLUMN b;\n');
   commitAll(repo, 'Plain folder');
-  assert.match(detect(repo).unknown, /^`db\/migrations` has no sign of which database it is for$/);
+  assert.match(detect(repo).unknown, /^`db\/migrations` has risky migrations and no sign of which database it is for$/);
 
   write(repo, 'package.json', JSON.stringify({ name: 'x', dependencies: { pg: '8', mysql2: '3' } }));
   commitAll(repo, 'Two drivers');
@@ -251,8 +248,7 @@ test('an existing guard means no suggestion, wherever it lives', (t) => {
   write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { 'db:check': 'prisma migrate status', migrate: 'prisma migrate deploy' } }));
   commitAll(repo, 'Things that are not guards');
   assert.equal(detect(repo).applies, true);
-  assert.match(detect(repo).because ?? '', /^$/);
-});
+  });
 
 test('a workflow that cannot be parsed is unknown, once a migration is risky and no guard was found', (t) => {
   const repo = prismaRepo(t, { '20240101000000_a': index('User') });
@@ -277,19 +273,23 @@ test('the steps use the repository\'s own paths, package manager and tools', (t)
   assert.match(steps[0], /Install Squawk with `pnpm add --save-dev squawk-cli -w`/);
   assert.match(steps[0], /`postgres:16` in `docker-compose\.yml`/);
   assert.match(steps[0], /pg_version = "16"\n\s+assume_in_transaction = true\n\s+excluded_rules = \[/);
-  assert.match(steps[1], /next to `\.github\/workflows\/ci\.yml`/);
+  assert.match(steps[1], /^Add `\.github\/workflows\/migration-safety\.yml` next to `\.github\/workflows\/ci\.yml`/);
   assert.match(steps[1], /-- prisma\/migrations \| grep '\\.sql\$'/);
   assert.match(steps[1], /xargs -d '\\n' pnpm exec squawk/);
-  assert.match(steps[2], /^Require a reason for every exception\./);
-  assert.match(steps[3], /^Prisma only: .*This repository uses Prisma 6\. .*`prisma migrate diff --from-migrations prisma\/migrations --to-schema-datamodel prisma\/schema\.prisma --shadow-database-url "\$SHADOW_DATABASE_URL" --exit-code`/);
+  assert.match(steps[2], /^Copy `https:\/\/\S+\/examples\/migration-exceptions\.mjs` to `scripts\/migration-exceptions\.mjs`\./);
+  assert.match(steps[3], /^Prisma only: .*This repository uses Prisma 6\. Run `prisma migrate diff --from-migrations prisma\/migrations --to-schema-datamodel prisma\/schema\.prisma --shadow-database-url "\$SHADOW_DATABASE_URL" --exit-code`/);
   assert.match(steps[4], /^Add this to `AGENTS\.md`/);
-  assert.match(steps[5], /Prisma 6\.19\.3 on Postgres 17/);
+  assert.match(steps[5], /Prisma 6\.19\.3 runs a file with one statement/);
   assert.match(safeMigrations.proof(outcome.fill), /`CREATE INDEX proof_idx ON "Order" \(id\);`.*`require-concurrent-index-creation` is red/);
   assert.match(safeMigrations.undo(outcome.fill), /`pnpm remove squawk-cli`/);
 
   write(repo, 'package.json', JSON.stringify({ name: 'x', devDependencies: { prisma: '^7.10.1' } }));
   commitAll(repo, 'Prisma 7');
   assert.match(safeMigrations.steps(detect(repo).fill)[3], /`prisma migrate diff --from-migrations prisma\/migrations --to-schema prisma\/schema\.prisma --exit-code`/);
+
+  write(repo, 'package.json', JSON.stringify({ name: 'x' }));
+  commitAll(repo, 'Prisma version not known');
+  assert.match(safeMigrations.steps(detect(repo).fill)[3], /not known, so run `npx prisma --version`.*Up to 6, run `[^`]*--to-schema-datamodel[^`]*`\. From 7, run `[^`]*--to-schema [^`]*`/);
 });
 
 test('each tool gets its own advice for CONCURRENTLY, and a repository with no package.json can still be helped', (t) => {
@@ -301,7 +301,7 @@ test('each tool gets its own advice for CONCURRENTLY, and a repository with no p
   assert.equal(outcome.fill.tool, 'other');
   const steps = safeMigrations.steps(outcome.fill);
   assert.equal(steps.length, 5);
-  assert.match(steps[0], /no `package\.json`, so run it as `npx --yes squawk-cli@<version>`/);
+  assert.match(steps[0], /^Install Squawk with `npx --yes squawk-cli@<version>`.*this repository has no `package\.json`/);
   assert.match(steps[0], /^[^]*pg_version = "<major>"\n\s+```/);
   assert.match(steps[4], /`psql -f` runs each statement on its own/);
   assert.doesNotMatch(safeMigrations.undo(outcome.fill), /uninstall|remove squawk-cli/);
@@ -349,5 +349,5 @@ console.log(JSON.stringify([...text.matchAll(/--\\s*found:\\s*([\\w-]+)/g)].map(
     assert.equal(bad.status, 1, sql);
     assert.match(bad.stderr, message);
   }
-  assert.match(run(directory, process.execPath, [script, 'm.sql'], undefined, { SQUAWK: 'no-such-squawk-command' }).stderr, /^$|could not run Squawk/);
+  assert.match(run(directory, process.execPath, [script, 'm.sql'], undefined, { SQUAWK: 'no-such-squawk-command' }).stderr, /could not run Squawk/);
 });

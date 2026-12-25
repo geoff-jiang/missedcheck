@@ -15,18 +15,18 @@ function tokenize(text) {
   let foreign = false;
   let broken = false;
   const last = () => statements.at(-1);
+  const closeAt = (close, from, escapes) => {
+    for (let j = from; j < text.length; j++) {
+      if (escapes && text[j] === '\\') j++;
+      else if (text.startsWith(close + close, j) && close.length === 1) j++;
+      else if (text.startsWith(close, j)) return j + close.length;
+    }
+    broken = true;
+    return text.length;
+  };
   for (lexeme.lastIndex = 0; lexeme.lastIndex < text.length;) {
     const [piece] = lexeme.exec(text);
     const end = lexeme.lastIndex;
-    const closeAt = (close, from, escapes) => {
-      for (let j = from; j < text.length; j++) {
-        if (escapes && text[j] === '\\') j++;
-        else if (text.startsWith(close + close, j) && close.length === 1) j++;
-        else if (text.startsWith(close, j)) return j + close.length;
-      }
-      broken = true;
-      return text.length;
-    };
     if (/^\s/.test(piece) || piece.startsWith('--')) continue;
     if (piece === '/*') {
       let depth = 1;
@@ -236,7 +236,8 @@ const postgresImage = /image:\s*["']?[\w./-]*(?:postgres|postgis|pgvector)[\w./-
 function versionsIn(source, workflows) {
   const paths = [...workflows.map(({ path }) => path), ...source.files.filter((path) => composeFile.test(path) && isOwn(path))];
   const texts = source.readAll(paths);
-  return [...texts].flatMap(([file, text]) => [...text.matchAll(postgresImage)].map(([, major]) => ({ major, file }))).slice(0, 3);
+  return [...texts].flatMap(([file, text]) => [...text.matchAll(postgresImage)].map(([, major]) => ({ major, file })))
+    .filter((found, at, all) => all.findIndex(({ major }) => major === found.major) === at);
 }
 
 const runners = { npm: 'npx squawk', pnpm: 'pnpm exec squawk', yarn: 'yarn squawk', bun: 'bunx squawk' };
@@ -249,15 +250,15 @@ const squawkConfig = (tool, version) => [
   ...(tool === 'prisma' ? ['excluded_rules = [', ...['prefer-robust-stmts', 'prefer-bigint-over-int', 'prefer-timestamp-tz', 'require-lock-timeout', 'require-statement-timeout', 'require-enum-value-ordering'].map((rule) => `  "${rule}",`), ']'] : []),
 ].join('\n');
 
-const prismaDiff = ({ major, schema, root }) => (major >= 7
+const prismaDiff = ({ major, schema = '<schema.prisma>', root }) => (major >= 7
   ? `prisma migrate diff --from-migrations ${root} --to-schema ${schema} --exit-code`
   : `prisma migrate diff --from-migrations ${root} --to-schema-datamodel ${schema} --shadow-database-url "$SHADOW_DATABASE_URL" --exit-code`);
 
 const concurrently = {
-  prisma: 'Prisma 6.19.3 on Postgres 17 runs a migration file that holds one statement outside a transaction, so `CREATE INDEX CONCURRENTLY` works there. In a file with two or more statements it fails with "cannot run inside a transaction block", even next to `SET lock_timeout` or a second `CONCURRENTLY`, and Prisma then refuses every later migration (P3009) until `prisma migrate resolve --rolled-back <name>` is run. Newer Prisma versions may accept more, but alone is safe in all of them.',
-  drizzle: 'drizzle-orm 0.45.4 runs all pending migrations in one transaction, so `CREATE INDEX CONCURRENTLY` in a migration file fails and rolls back the whole batch. Ask the person before choosing a way around it: build the index by hand with `psql` before the deploy, and keep `CREATE INDEX IF NOT EXISTS` in the migration so it does nothing where the index exists.',
-  knex: 'Knex 3.3.0 wraps each migration in a transaction, so `CREATE INDEX CONCURRENTLY` fails with "cannot run inside a transaction block". Put `exports.config = { transaction: false };` in that migration file, which was run and works.',
-  other: 'Most runners wrap each file in a transaction, and `CREATE INDEX CONCURRENTLY` fails inside one. `psql -f` runs each statement on its own and works, `psql --single-transaction` fails. Find the switch for "no transaction" for each file in this tool\'s documentation, and keep the statement alone in its file.',
+  prisma: 'Prisma 6.19.3 runs a file with one statement outside a transaction, so it works there. A file with two or more statements runs as one transaction and fails, even next to `SET lock_timeout`, and Prisma then refuses later migrations (P3009) until `prisma migrate resolve --rolled-back <name>`. Newer Prisma may accept more, but alone is safe in every version.',
+  drizzle: 'drizzle-orm 0.45.4 runs all pending migrations in one transaction, so the statement fails and rolls back the whole batch. Ask the person before choosing: build the index by hand with `psql` before the deploy, and keep `CREATE INDEX IF NOT EXISTS` in the migration so it does nothing where the index exists.',
+  knex: 'Knex 3.3.0 wraps each migration in a transaction, so the statement fails. Put `exports.config = { transaction: false };` in that migration file, which works.',
+  other: 'Most runners wrap each file in a transaction. `psql -f` runs each statement on its own, but `psql --single-transaction` fails. Find the "no transaction" switch for a file in this tool\'s documentation.',
 };
 
 const label = (tool) => (tool === 'other' ? 'this migration tool' : { prisma: 'Prisma', drizzle: 'Drizzle', knex: 'Knex' }[tool]);
@@ -297,11 +298,14 @@ export default {
     if (guard) return { applies: false, because: `${code(guard)} already guards migrations` };
     const hits = risky(postgres);
     if (!hits.length) {
-      const unread = postgres.flatMap(({ root, unread: files }) => files.map((file) => `${root}/${file}`));
+      const unread = postgres.flatMap(({ unread: files }) => files);
       if (unread.length) return { unknown: `${code(unread[0])} could not be read as SQL, so it is not known whether it is risky` };
       if (risky(undecided).length) return { unknown: `${code(risky(undecided)[0].root)} has risky migrations and no sign of which database it is for` };
       return { applies: false, because: `none of the latest ${LATEST} migrations adds an index without CONCURRENTLY to an existing table, or drops, renames or retypes a column` };
     }
+
+    const unparsed = workflows.find(({ missing }) => missing);
+    if (unparsed) return { unknown: `${unparsed.missing}, so it is not known whether a workflow already guards migrations` };
 
     const kinds = [...new Set(hits.flatMap(({ scanned }) => scanned.flatMap(({ found }) => found.map(({ kind }) => kind))))].sort();
     const why = hits.map(({ root, scanned }) => {
@@ -319,12 +323,11 @@ export default {
     const prismaSchema = [`${schemaDir}/schema.prisma`, `${schemaDir}/schema`].find((path) => source.files.some((file) => file === path || file.startsWith(`${path}/`)));
     const pullRequestWorkflow = workflows.find(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ commands }) => commands.length));
     const fill = {
-      tool, tools: [...new Set(postgres.map((entry) => entry.tool))], dirs: postgres.map(({ root }) => root), proofTable, kinds,
+      tool, tools: [...new Set(postgres.map((entry) => entry.tool))], dirs: postgres.map(({ root }) => root), proofTable,
       manager: facts.manifest.missing ? undefined : facts.manager, workspace: source.files.includes('pnpm-workspace.yaml'),
       versions: versionsIn(source, workflows), workflow: pullRequestWorkflow?.path,
       prisma: tool === 'prisma' ? { major: Number.parseInt(/\d+/.exec(dependencies.prisma ?? '')?.[0] ?? '', 10) || undefined, schema: prismaSchema, root: main.root } : undefined,
       instructions: ['AGENTS.md', 'CLAUDE.md'].find((file) => source.files.includes(file)) ?? 'AGENTS.md',
-      latest: main.scanned.at(-1).file,
     };
     return { applies: true, why, key: `risky-${kinds.join('+')}`, fill };
   },
@@ -332,7 +335,7 @@ export default {
   steps({ tool, tools, dirs, manager, workspace, versions, workflow, prisma, instructions }) {
     const run = runners[manager] ?? 'npx --yes squawk-cli@<version>';
     const pathspec = dirs.join(' ');
-    const guess = versions.length ? `This tool found ${versions.map(({ major, file }) => `${code(`postgres:${major}`)} in ${code(file)}`).join(', ')}. Production may run another version, so check where it is hosted or ask the person.` : 'No Postgres version was found in the CI or compose files, so check where production is hosted or ask the person.';
+    const guess = versions.length ? `This tool found ${versions.map(({ major, file }) => `${code(`postgres:${major}`)} in ${code(file)}`).join(', ')}, which may not be production.` : 'No Postgres version was found in the CI or compose files, so ask the person.';
     const job = `name: Migration safety
 on: pull_request
 jobs:
@@ -356,20 +359,21 @@ jobs:
           echo "$added" | xargs -d '\\n' ${run}
           echo "$added" | SQUAWK="${run}" xargs -d '\\n' node scripts/migration-exceptions.mjs`;
     return [
-      `Install Squawk${manager ? ` with ${code(`${installs[manager]}${manager === 'pnpm' && workspace ? ' -w' : ''}`)}` : `. This repository has no ${code('package.json')}, so run it as ${code(run)} and pin the version that ${code('npm view squawk-cli version')} prints`}, and write ${code('.squawk.toml')} at the repository root. Set ${code('pg_version')} to the real Postgres major version, because Squawk skips rules a newer Postgres makes safe. ${guess}\n${indent(block(squawkConfig(tool, versions[0]?.major ?? '<major>'), 'toml'))}${tool === 'prisma' ? '\n   The excluded rules cover what Prisma writes by design (no `IF NOT EXISTS`, `integer`, `timestamp(3)`, no timeouts). Keep the rest, which are the locking and data loss rules.' : ''}${tools.length > 1 ? `\n   This repository has migration folders for ${tools.map(label).join(' and ')}. Write one config file for each tool and pass it with ${code('--config')}.` : ''}`,
-      `Lint only the migrations a pull request adds, because older ones already ran and would only add noise. Fail when a pull request changes, renames or deletes one that exists, because editing an applied migration leaves databases that ran the old version different from new ones. Add this workflow${workflow ? ` next to ${code(workflow)}` : ''} as ${code('.github/workflows/migration-safety.yml')}:\n${indent(block(job, 'yaml'))}`,
-      `Require a reason for every exception. Squawk accepts ${code('-- squawk-ignore <rule> -- <reason>')} right above a statement, and only that form works: a blank line, ${code(': reason')} or words after the rule name break it. Squawk 2.77 does not report an ignore that ignores nothing, so copy ${code(example('migration-exceptions.mjs'))} to ${code('scripts/migration-exceptions.mjs')}. It fails on a missing reason, on ${code('squawk-ignore-file')}, and on an ignore for a rule that finds nothing in that file.`,
-      tool === 'prisma' ? `Prisma only: catch a schema change with no migration. ${prisma.major ? `This repository uses Prisma ${prisma.major}.` : 'Run `npx prisma --version`, because the flags changed in Prisma 7.'} ${prisma.major >= 7 ? 'Prisma 7 reads the shadow database from `prisma.config.ts`.' : 'Prisma 6 and older need a disposable shadow database, which in CI is a Postgres service container.'} Add a job that runs ${code(prismaDiff({ ...prisma, schema: prisma.schema ?? '<schema.prisma>' }))}. It exits 2 when the schema and the migrations differ and 0 when they match.${prisma.schema ? '' : ' This tool did not find the schema file, so look for it in `package.json` under `prisma.schema`.'}` : undefined,
-      `Add this to ${code(instructions)}, so the agent writes the safe version first:\n${indent(block(`## Database migrations\n- Never edit a migration that has run. Add a new one.\n- Change a column in steps: add the new one, backfill it, switch the code to it, and remove the old one in a later release.\n- Add an index to an existing table with CREATE INDEX CONCURRENTLY, alone in its own migration file.\n- Squawk exceptions need a reason: -- squawk-ignore <rule> -- <why it is safe>.`, 'markdown'))}`,
-      `${code('CREATE INDEX CONCURRENTLY')} cannot run inside a transaction, so it must be alone in its file and the migration tool must not wrap that file. For ${label(tool)}: ${concurrently[tool]} A failed build leaves an invalid index, so run ${code('DROP INDEX CONCURRENTLY IF EXISTS <name>')} before trying again.`,
+      `Install Squawk with ${manager ? code(`${installs[manager]}${manager === 'pnpm' && workspace ? ' -w' : ''}`) : `${code(run)}, pinned to the version ${code('npm view squawk-cli version')} prints, because this repository has no ${code('package.json')}`}. Write ${code('.squawk.toml')} at the repository root, with ${code('pg_version')} set to the Postgres major version production runs. ${guess}\n${indent(block(squawkConfig(tool, versions[0]?.major ?? '<major>'), 'toml'))}${tool === 'prisma' ? '\n   The excluded rules are what Prisma writes by design. Keep the others, which are about locks and lost data.' : ''}${tools.length > 1 ? `\n   This repository has folders for ${tools.map(label).join(' and ')}. Write one config for each and pass it with ${code('--config')}.` : ''}`,
+      `Add ${code('.github/workflows/migration-safety.yml')}${workflow ? ` next to ${code(workflow)}` : ''}. It lints only the migrations a pull request adds, and fails if the pull request changes, renames or deletes one that already ran:\n${indent(block(job, 'yaml'))}`,
+      `Copy ${code(example('migration-exceptions.mjs'))} to ${code('scripts/migration-exceptions.mjs')}. Squawk only honours ${code('-- squawk-ignore <rule> -- <reason>')} on the line above a statement, and does not report an exception that hides nothing (checked in 2.77). The script fails on a missing reason, on ${code('squawk-ignore-file')} and on an exception that hides nothing.`,
+      tool === 'prisma' ? `Prisma only: add a job that fails when the schema changes without a migration, and exits 2 on a difference. ${prisma.major ? `This repository uses Prisma ${prisma.major}.` : 'The Prisma version is not known, so run `npx prisma --version`: the flags changed in 7.'} ${prisma.major >= 7 ? `Run ${code(prismaDiff({ ...prisma, major: 7 }))}, with the shadow database set in \`prisma.config.ts\`.` : prisma.major ? `Run ${code(prismaDiff({ ...prisma, major: 6 }))}, with a throwaway Postgres as the shadow database, in CI a service container.` : `Up to 6, run ${code(prismaDiff({ ...prisma, major: 6 }))}. From 7, run ${code(prismaDiff({ ...prisma, major: 7 }))} with the shadow database set in \`prisma.config.ts\`.`}${prisma.schema ? '' : ' The schema file was not found, so look in `package.json` under `prisma.schema`.'}` : undefined,
+      `Add this to ${code(instructions)}:\n${indent(block(`## Database migrations\n- Never edit a migration that has run. Add a new one.\n- Change a column in steps: add the new one, backfill it, switch the code to it, and remove the old one in a later release.\n- Add an index to an existing table with CREATE INDEX CONCURRENTLY, alone in its own migration file.\n- Squawk exceptions need a reason: -- squawk-ignore <rule> -- <why it is safe>.`, 'markdown'))}`,
+      `${code('CREATE INDEX CONCURRENTLY')} cannot run in a transaction, so it must be alone in its file. For ${label(tool)}: ${concurrently[tool]} A failed build leaves an invalid index, so run ${code('DROP INDEX CONCURRENTLY IF EXISTS <name>')} before trying again.`,
     ].filter(Boolean);
   },
 
   proof({ proofTable, dirs, tool }) {
-    return `Make a branch, add a migration in ${code(dirs[0])} that runs ${code(`CREATE INDEX proof_idx ON ${proofTable} (id);`)} (use a real column name${tool === 'prisma' ? ', in a new folder named like the others, with a later timestamp' : ''}), and run the two commands of the workflow with ${code('BASE')} set to your main branch. Expected: ${code('require-concurrent-index-creation')} is red. Then check what is not reported: with no new migration the job lints nothing and passes, and changing one word of an old migration fails with "Applied migrations must not change". Open a draft pull request for the real run, then close it and delete the branch. Never apply the planted migration to a database.`;
+    const table = proofTable.split('.').map((part) => `"${part}"`).join('.');
+    return `On a branch, add a migration in ${code(dirs[0])}${tool === 'prisma' ? ' (a new folder with a later timestamp)' : ''} that runs ${code(`CREATE INDEX proof_idx ON ${table} (id);`)}, using a column that exists. Run the workflow's commands with ${code('BASE')} set to your main branch. Expected: ${code('require-concurrent-index-creation')} is red. Two more checks: with no new migration the commands lint nothing and pass, and adding a line to an old migration fails with "Applied migrations must not change". Never apply the planted migration to a database. Delete the branch afterwards.`;
   },
 
   undo({ manager }) {
-    return `Delete ${code('.github/workflows/migration-safety.yml')}, ${code('.squawk.toml')} and ${code('scripts/migration-exceptions.mjs')}${manager ? `, run ${code(`${manager} ${manager === 'npm' ? 'uninstall' : 'remove'} squawk-cli`)}` : ''}, and remove the "Database migrations" lines from the instructions file. No migration or database changes, so nothing else needs to be put back.`;
+    return `Delete ${code('.github/workflows/migration-safety.yml')}, ${code('.squawk.toml')} and ${code('scripts/migration-exceptions.mjs')}${manager ? `, run ${code(`${manager} ${manager === 'npm' ? 'uninstall' : 'remove'} squawk-cli`)}` : ''}, and remove the "Database migrations" lines from the instructions file. Nothing in the migrations or the database changes.`;
   },
 };
