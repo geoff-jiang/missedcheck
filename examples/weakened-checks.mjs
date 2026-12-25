@@ -7,10 +7,10 @@
 //
 // As a module (the lane check in Teralyst uses it):
 //   weakenedChecks(files)          -> [{ path, why }], the files that weaken a check, judged by name and patch alone
-//   silencersAdded(patch)          -> [{ kind, line }], net new skips and silences
+//   silencersAdded(patch, path)    -> [{ kind, line }], net new skips and silences. With a path, `.skip(` outside a test file counts only on a test
 //   findings(files, tree, { own }) -> [{ path, line, what, instead }], everything the script reports
 //   isTestFile(path), isCode(path), sourceStays(path, tree) -> the same judgments for one path
-//   approvedBy(timeline, options)  -> { by } or { why }
+//   approvedBy(timeline, options)  -> { by } or { why }, pushedAt(runs, sha) -> the time it needs as `pushed`
 // `files` are the entries GitHub lists for a pull request: { filename, previous_filename, status, patch }. `tree` is the set of paths after the change.
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -24,6 +24,7 @@ const silencers = [
   ["`.skip(`", /\.skip(?:\.\w+)*\s*\(/g, "Fix the test or the code. For a bug you know about, mark the test as expected to fail (test.fails in Vitest, test.fail in Playwright, test.failing in Jest): it still runs, and goes red once the bug is fixed."],
   ["`.only(`", /\.only(?:\.\w+)*\s*\(/g, "Remove it. The runner skips every other test while one is marked."],
   ["`.fixme(`", /\.fixme(?:\.\w+)*\s*\(/g, "Fix the test or the code. For a bug you know about, use test.fail in Playwright, so the test still runs."],
+  ["`xit(`", /(?<![\w.$])(?:x(?:it|test|describe|context|specify)|fdescribe)(?:\.\w+)*\s*\(/g, "Fix the test or the code. `xit`, `xtest` and `xdescribe` skip a test, and `fdescribe` skips all the others."],
   ["`eslint-disable`", /eslint-disable/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
   ["`oxlint-disable`", /oxlint-disable/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
   ["`biome-ignore`", /biome-ignore/g, "Change the code so the rule is met. If the rule is wrong for this line, say why in the pull request."],
@@ -31,6 +32,10 @@ const silencers = [
   ["`@ts-expect-error`", /@ts-expect-error/g, "Fix the type error. If it cannot be fixed, say why in the pull request."],
   ["`@ts-nocheck`", /@ts-nocheck/g, "Fix the type errors of the file. If they cannot be fixed, say why in the pull request."],
 ];
+
+// `.skip(` is also how a database query or a stream leaves rows out. Outside a test file it counts only on something that is a test.
+const dotted = /^`\.(?:skip|only|fixme)\(`$/;
+const onTest = /(?<![\w.$])(?:it|test|describe|suite|context|specify|bench)(?:\.\w+)*\.(?:skip|only|fixme)(?:\.\w+)*\s*\(/;
 
 // Config of a test runner, linter, type checker, formatter or task runner, and files that list what to ignore. By file name.
 const configs = [
@@ -65,7 +70,8 @@ const patchLines = (patch) => String(patch ?? "").split("\n");
 
 // Net new skips and silences: what a patch adds that it does not also take away, at the line numbers of the new file.
 // A line that only moved, or was reformatted, is not new.
-export function silencersAdded(patch) {
+export function silencersAdded(patch, path) {
+  const counts = (kind, text) => path === undefined || testFile.test(path) || !dotted.test(kind) || onTest.test(text);
   const added = silencers.map(() => []);
   const removed = silencers.map(() => 0);
   let at = 0;
@@ -73,9 +79,9 @@ export function silencersAdded(patch) {
     const header = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text);
     if (header) at = Number(header[1]);
     else if (text.startsWith("+")) {
-      silencers.forEach(([, pattern], index) => added[index].push(...Array.from(text.matchAll(pattern), () => at)));
+      silencers.forEach(([kind, pattern], index) => { if (counts(kind, text)) added[index].push(...Array.from(text.matchAll(pattern), () => at)); });
       at += 1;
-    } else if (text.startsWith("-")) silencers.forEach(([, pattern], index) => { removed[index] += text.match(pattern)?.length ?? 0; });
+    } else if (text.startsWith("-")) silencers.forEach(([kind, pattern], index) => { if (counts(kind, text)) removed[index] += text.match(pattern)?.length ?? 0; });
     else if (text.startsWith(" ")) at += 1;
   }
   return silencers.flatMap(([kind], index) => added[index].slice(removed[index]).map((line) => ({ kind, line })));
@@ -171,7 +177,7 @@ export function findings(files, tree, { own } = {}) {
       continue;
     }
     if (!prose.test(path)) {
-      for (const { kind, line } of silencersAdded(patch)) note({ path, line, what: `adds ${kind}`, instead: silencers.find(([text]) => text === kind)[2] });
+      for (const { kind, line } of silencersAdded(patch, path)) note({ path, line, what: `adds ${kind}`, instead: silencers.find(([text]) => text === kind)[2] });
     }
     if (limitFile.test(path)) {
       for (const { line, what } of limitsLowered(patch)) note({ path, line, what, instead: "Keep the limit and add tests, or ask a person to agree to the new one." });
@@ -188,11 +194,21 @@ export function findings(files, tree, { own } = {}) {
 
 const later = (a, b) => Date.parse(a) > Date.parse(b);
 
+// When a branch got the commit it has now, from the runs of its pull request: the start of the newest unbroken row of runs on that commit.
+// An earlier push of the same commit does not count: someone could get another commit approved and then push the old one back.
+export function pushedAt(runs, sha) {
+  const newest = [...runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const other = newest.findIndex((entry) => entry.head_sha !== sha);
+  return newest.slice(0, other < 0 ? undefined : other).at(-1)?.created_at;
+}
+
 // Who approved a change that weakens checks, from the timeline of its pull request: the person who added the label last, if they are not the author,
 // are not a bot, added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
 export function approvedBy(timeline, { label, author, pushed, writes }) {
   let current;
   for (const event of [...timeline].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    // Another base branch makes it another change.
+    if (event.event === "base_ref_changed") current = undefined;
     if (event.label?.name !== label) continue;
     if (event.event === "labeled") current = event;
     else if (event.event === "unlabeled") current = undefined;
@@ -259,13 +275,11 @@ function approval(head, label, number) {
   };
   const pull = api(`repos/${repo}/pulls/${number}`);
   if (git("rev-parse", head).trim() !== pull.head.sha) throw new Error("the pull request has a newer commit than the one checked. Run it again");
-  const runs = pages(`repos/${repo}/actions/runs?head_sha=${pull.head.sha}`, "workflow_runs");
-  // The first run of this commit started when it was pushed.
-  const pushed = runs.map(({ created_at: at }) => at).sort()[0];
+  const runs = pages(`repos/${repo}/actions/runs?event=pull_request_target&branch=${encodeURIComponent(pull.head.ref)}`, "workflow_runs");
   return approvedBy(pages(`repos/${repo}/issues/${number}/timeline`), {
     label,
     author: pull.user.login,
-    pushed,
+    pushed: pushedAt(runs, pull.head.sha),
     writes: (login) => ["admin", "maintain", "write"].includes(api(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`).permission),
   });
 }

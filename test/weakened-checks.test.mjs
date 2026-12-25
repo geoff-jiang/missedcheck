@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { approvedBy, findings, silencersAdded, sourceStays, weakenedChecks } from '../examples/weakened-checks.mjs';
+import { approvedBy, pushedAt, findings, silencersAdded, sourceStays, weakenedChecks } from '../examples/weakened-checks.mjs';
 import { commitAll, fixture, git, run, write } from './helpers.mjs';
 
 const entry = (filename, extra = {}) => ({ filename, status: 'modified', patch: '@@ -1 +1 @@\n-a\n+b', ...extra });
@@ -236,8 +236,8 @@ function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type
   const { repo, base } = repoWithBranch(t, (repo) => write(repo, 'src/a.test.ts', 'it.skip("a", f);\n'));
   const sha = git(repo, 'rev-parse', 'HEAD');
   const routes = {
-    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha }, user: { login: author } },
-    'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed }, { created_at: '2025-01-09T00:00:00Z' }] },
+    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author } },
+    'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed, head_sha: sha }, { created_at: '2025-01-09T00:00:00Z', head_sha: sha }] },
     'repos/acme/widgets/issues/7/timeline': [{ event: 'labeled', created_at: at, label: { name: 'checks-weakened-ok' }, actor }],
     'repos/acme/widgets/collaborators/rev/permission': { permission },
   };
@@ -299,4 +299,27 @@ test('a long list is cut after 30 findings, and the count says how many there ar
   assert.match(result.stdout, /^NOT OK: 35 changes weaken a check:\n/);
   assert.match(result.stdout, /\n {2}and 5 more\n$/);
   assert.equal(result.stdout.split('\n').length, 33);
+});
+
+test('approval: an old commit that is pushed back, or another base branch, needs a new label', () => {
+  const runs = [['a', '01'], ['b', '02'], ['b', '03'], ['a', '04'], ['a', '05']].map(([head_sha, day]) => ({ head_sha, created_at: `2025-01-${day}T00:00:00Z` }));
+  assert.equal(pushedAt(runs, 'a'), '2025-01-04T00:00:00Z');
+  assert.equal(pushedAt(runs.slice(0, 3), 'b'), '2025-01-02T00:00:00Z');
+  assert.equal(pushedAt(runs, 'b'), undefined);
+  assert.equal(pushedAt([], 'a'), undefined);
+  const timeline = [
+    { event: 'labeled', created_at: '2025-01-03T00:00:00Z', label: { name: 'ok' }, actor: { login: 'rev', type: 'User' } },
+    { event: 'base_ref_changed', created_at: '2025-01-04T00:00:00Z' },
+  ];
+  assert.match(approvedBy(timeline, { label: 'ok', author: 'me', pushed: '2025-01-02T00:00:00Z', writes: () => true }).why, /nobody has added/);
+});
+
+test('outside a test file `.skip(` counts only on a test, and the other names for a skipped test count too', () => {
+  const kinds = (line, path) => silencersAdded(`@@ -0,0 +1 @@\n+${line}`, path).map(({ kind }) => kind);
+  assert.deepEqual(kinds('const page = await Post.find().skip(20).limit(10);', 'src/posts.ts'), []);
+  assert.deepEqual(kinds('await limit.skip(1)', 'src/posts.test.ts'), ['`.skip(`']);
+  assert.deepEqual(kinds('describe.concurrent.skip("a", f)', 'cypress/posts.cy.ts'), ['`.skip(`']);
+  assert.deepEqual(kinds('const page = Post.find().skip(20);'), ['`.skip(`']);
+  for (const line of ['xit("a", f)', 'xdescribe.each([1])("a", f)', 'fdescribe("a", f)']) assert.deepEqual(kinds(line, 'cypress/posts.cy.ts'), ['`xit(`'], line);
+  for (const line of ['exit(1)', 'this.xit(1)', 'process.exit(1)']) assert.deepEqual(kinds(line, 'src/a.ts'), [], line);
 });

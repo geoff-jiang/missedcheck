@@ -145,7 +145,7 @@ test('the printed workflow runs the base copy of the script, never PR code, and 
   const steps = protect.steps(outcome.fill);
   assert.match(steps[2], /^Add `\.github\/workflows\/weakened-checks\.yml`\./);
   const workflow = printed(steps, 2);
-  assert.deepEqual(workflow.on.pull_request_target.types, ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled']);
+  assert.deepEqual(workflow.on.pull_request_target.types, ['opened', 'synchronize', 'reopened', 'edited', 'labeled', 'unlabeled']);
   assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read', issues: 'read', actions: 'read' });
   const [checkout, fetch, check] = workflow.jobs['weakened-checks'].steps;
   assert.deepEqual(checkout.with, { 'fetch-depth': 0 });

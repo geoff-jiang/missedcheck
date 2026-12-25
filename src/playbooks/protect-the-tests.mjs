@@ -120,7 +120,7 @@ export default {
       `Add ${code(workflowFile)}. It runs on ${code('pull_request_target')}, so that it runs the copy of the script on the default branch, which the pull request cannot edit. It fetches the pull request's commits and reads them as data. It never builds, installs or runs anything from them:\n${indent(block(`name: Weakened checks
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 permissions:
   contents: read
   pull-requests: read

@@ -173,7 +173,7 @@ function readCommits({ root, revision }) {
 }
 
 // Git's -G takes extended regular expressions: this finds the commits whose patch mentions what silencersAdded then counts.
-const silencerLines = String.raw`\.(skip|only|fixme)[.[:alnum:]_]*[[:space:]]*\(|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)`;
+const silencerLines = String.raw`\.(skip|only|fixme)[.[:alnum:]_]*[[:space:]]*\(|x(it|test|describe|context|specify)[.[:alnum:]_]*[[:space:]]*\(|fdescribe|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)`;
 const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 // Commits of the last 90 days that add a net new skip or silencer, or delete a test file while the code it tests stays and the test did not move.
@@ -202,7 +202,7 @@ function readWeakenings({ root, revision }) {
       for (const part of patch.split(/^diff --git /m).slice(1)) {
         const path = /^\+\+\+ b\/(.+)$/m.exec(part)?.[1];
         const hunks = part.search(/^@@/m);
-        if (path && hunks >= 0 && isOwn(path) && isCode(path)) kinds.push(...silencersAdded(part.slice(hunks)).map(({ kind }) => kind));
+        if (path && hunks >= 0 && isOwn(path) && isCode(path)) kinds.push(...silencersAdded(part.slice(hunks), path).map(({ kind }) => kind));
       }
     }
     if (kinds.length || deleted.length) found.push({ sha, subject, kinds: [...new Set(kinds)], deleted });
