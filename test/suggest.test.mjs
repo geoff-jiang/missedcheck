@@ -15,7 +15,7 @@ test('the nine playbooks are listed in order, each with the same shape', () => {
     assert.deepEqual(Object.keys(playbook).sort(), ['after', 'cost', 'detect', 'name', 'proof', 'steps', 'title', 'undo']);
     for (const name of playbook.after) assert.ok(playbooks.some((other) => other.name === name), `${playbook.name} waits for ${name}`);
   }
-  assert.deepEqual(playbooks.filter(({ name }) => name !== 'require-checks').map((playbook) => playbook.detect()), Array(8).fill({ unknown: 'not built yet' }));
+  assert.deepEqual(playbooks.filter(({ name }) => !['require-checks', 'fix-needs-failing-test'].includes(name)).map((playbook) => playbook.detect()), Array(7).fill({ unknown: 'not built yet' }));
 });
 
 test('without a pull request job that checks anything, require-checks does not apply', (t) => {
@@ -160,7 +160,7 @@ test('suggest prints the first suggestion and says plainly when there is none', 
   assert.match(text, /^# Require the checks\n/);
   assert.match(text, /## Steps for your coding agent\n\n1\. List the pull request jobs/);
   const none = formatSuggestion(suggest(repo, { github: fakeGitHub({ required: { classic: ['test'] } }) }));
-  assert.match(none, /^Revision \w{7}\. Nothing to suggest right now\.\n\n- `require-checks` does not apply: `main` already requires every pull request job that runs tests, types or lint\n\n8 more playbooks are not built yet\.\n$/);
+  assert.match(none, /^Revision \w{7}\. Nothing to suggest right now\.\n\n- `require-checks` does not apply: `main` already requires every pull request job that runs tests, types or lint\n- `fix-needs-failing-test` does not apply: .*\n\n7 more playbooks are not built yet\.\n$/);
   const unread = formatSuggestion(suggest(repo, { github: fakeGitHub({ required: 'refused' }) }));
   assert.match(unread, /Nothing to suggest right now\.\n\nCould not be decided, because a fact could not be read:\n- `require-checks` could not be decided: the required checks could not be read/);
 });
@@ -192,11 +192,11 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
 
   const all = cliWith(repo, env, 'suggest', '--all');
   assert.match(all.stdout, /^- `require-checks`: applies\./m);
-  assert.equal(all.stdout.match(/unknown\. not built yet/g).length, 8);
+  assert.equal(all.stdout.match(/unknown\. not built yet/g).length, 7);
 
   const data = JSON.parse(cliWith(repo, env, 'suggest', '--all', '--json').stdout);
   assert.equal(data.suggestion.name, 'require-checks');
-  assert.deepEqual(data.results.map(({ status }) => status), ['applies', ...Array(8).fill('unknown')]);
+  assert.deepEqual(data.results.map(({ status }) => status), ['applies', 'unknown', 'unknown', 'unknown', 'does-not-apply', ...Array(4).fill('unknown')]);
   assert.deepEqual(data.suggestion.steps.length, 6);
   assert.equal(JSON.parse(cliWith(repo, env, 'suggest', '--json').stdout).results.length, 1);
 
