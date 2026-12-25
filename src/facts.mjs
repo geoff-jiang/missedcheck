@@ -3,7 +3,8 @@ import { posix } from 'node:path';
 import { parse } from 'yaml';
 import { isCode, isTestFile, silencersAdded, sourceStays } from '../examples/weakened-checks.mjs';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
-import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
+import { connect, readOwnerReview, readPullRequests, readRequired, readReruns, readTestTimes } from './github.mjs';
+import { readReviewComments } from './history.mjs';
 import { code, plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
@@ -139,6 +140,15 @@ function readJobs(value, scripts, workflows, trail = []) {
   });
 }
 
+// The steps of a workflow that run tests, by the name GitHub shows. Browser tests are left out: they are slow for other reasons.
+function testStepNames(value, scripts) {
+  return Object.values(value?.jobs ?? {}).flatMap((job) => (Array.isArray(job?.steps) ? job.steps : [])).flatMap((step) => {
+    if (typeof step?.run !== 'string' || !runsOf(step.run, scripts).includes('tests')) return [];
+    const reached = [step.run, ...[...scriptsReachedBy(step.run, scripts)].map((name) => scripts[name])].join('\n');
+    return /playwright|cypress/.test(reached) ? [] : [step.name ?? `Run ${step.run.trim().split('\n')[0]}`];
+  });
+}
+
 // Whether a workflow runs on pull requests as they change, and into which branches. One that runs when a pull request closes is a release job, not a check.
 function pullRequestTrigger(events) {
   const { types, branches, 'branches-ignore': ignored } = events.pull_request ?? {};
@@ -260,6 +270,13 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
       const paths = new Set(workflows().filter(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ runs }) => runs.includes('tests'))).map(({ path }) => path));
       return readReruns(connection.rest, connection, paths);
     }),
+    // How long tests take in pull request runs: [{ path, runs, median }], in seconds.
+    testTimes: needGitHub((connection) => {
+      if (workflows().missing) return workflows();
+      const wanted = workflows().filter(({ onPullRequest, value }) => onPullRequest && value).map(({ path, value }) => ({ path, steps: testStepNames(value, manifest().scripts ?? {}) })).filter(({ steps }) => steps.length);
+      return readTestTimes(connection.rest, connection, wanted);
+    }),
+    reviewComments: needGitHub((connection) => readReviewComments(connection.graphql)),
     ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
     // The same pull requests with every file, because the size limit of the lane check counts files that `pullRequests` leaves out as copies.

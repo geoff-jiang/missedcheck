@@ -53,7 +53,7 @@ function reached(command, scripts, targets, seen = new Set()) {
 const kindsOf = (text) => checks.map(({ kind }) => kind).filter((kind) => reaches[kind].test(text));
 
 // Each line of a code block and each code span in an instruction file is a command someone is told to run.
-const commandsIn = (text) => [...text.matchAll(/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g)]
+export const commandsIn = (text) => [...text.matchAll(/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g)]
   .flatMap(([, fenced, span]) => (fenced ?? span).split('\n')).map((line) => line.trim().replace(/^\$ /, '')).filter(Boolean);
 
 const readable = (read, path) => {

@@ -11,7 +11,7 @@ const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github:
 const checks = { test: 'npm test', lint: 'npm run lint' };
 
 test('the playbooks are listed in order, each with the same shape', () => {
-  assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'protect-the-tests', 'fix-needs-failing-test', 'freeze-old-problems', 'ban-pattern', 'quiet-check', 'one-command-setup', 'show-your-work', 'boundaries', 'safe-migrations', 'dependency-wait', 'check-before-finishing', 'no-new-any', 'smaller-prs']);
+  assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'lint-and-types', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'protect-the-tests', 'fix-needs-failing-test', 'freeze-old-problems', 'ban-pattern', 'review-rules', 'quiet-check', 'run-one-test', 'one-command-setup', 'show-your-work', 'boundaries', 'safe-migrations', 'dependency-wait', 'check-before-finishing', 'no-new-any', 'smaller-prs']);
   for (const playbook of playbooks) {
     assert.deepEqual(Object.keys(playbook).sort(), ['after', 'cost', 'detect', 'name', 'proof', 'steps', 'title', 'undo']);
     for (const name of playbook.after) assert.ok(playbooks.some((other) => other.name === name), `${playbook.name} waits for ${name}`);

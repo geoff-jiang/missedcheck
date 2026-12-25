@@ -78,6 +78,7 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 | Playbook | Suggested when |
 | --- | --- |
 | `require-checks` | A pull request can merge while its tests, types or lint fail |
+| `lint-and-types` | 20 or more JavaScript or TypeScript files with no linter, or TypeScript that nothing type-checks |
 | `check-instructions` | `AGENTS.md` or `CLAUDE.md` names files or scripts that don't exist, or is too long |
 | `guard-one-way-doors` | Migrations, login, billing or workflows have no owner who must review them |
 | `stop-hidden-flakes` | Tests pass on a retry and nobody is told |
@@ -85,7 +86,9 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 | `fix-needs-failing-test` | Many bug fixes merge without a test |
 | `freeze-old-problems` | ESLint or Oxlint lets lint pass with many warnings, and no file holds the old ones |
 | `ban-pattern` | Reviewers keep asking for the same thing. `suggest` never raises this one: your agent does, from `teralyst history` |
+| `review-rules` | People wrote 10 or more review comments in 5 or more recent pull requests and no file says what reviewers check, or such a file exists and the agent instructions don't name it |
 | `quiet-check` | Lint, types and tests have no single command |
+| `run-one-test` | The tests take a minute or more on GitHub, and no instruction file says how to run one test file |
 | `one-command-setup` | The app needs a database or many variables, and nothing sets it up |
 | `show-your-work` | Screen changes merge without a picture |
 | `boundaries` | Workspaces import each other by file path, or an Electron renderer can import main-process code, and no tool checks it |

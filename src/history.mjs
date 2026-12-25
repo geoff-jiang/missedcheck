@@ -54,8 +54,8 @@ export function selectReviewComments(pullRequests) {
   let outsiders = 0;
   for (const { number, author, reviews } of pullRequests) {
     for (const review of reviews.nodes) {
-      const items = [{ body: review.body }, ...review.comments.nodes.filter(({ replyTo }) => !replyTo)]
-        .filter(({ body }) => shorten(body).length >= 20);
+      const items = [{ body: review.body }, ...(review.comments?.nodes ?? []).filter(({ replyTo }) => !replyTo)]
+        .filter(({ body }) => shorten(body ?? '').length >= 20);
       if (review.author?.__typename === 'Bot') bots += items.length;
       // Anyone can comment on a public repository, so keep people the project knows.
       else if (['NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN'].includes(review.authorAssociation)) outsiders += items.length;
@@ -94,19 +94,24 @@ export const openRepository = (repository) => (query, variables = {}) => gh('gra
 
 export const openGitHub = (root) => openRepository(gitHubRepository(root));
 
+// What people wrote in reviews of the newest pull requests: { pullRequests, comments: [{ number, path, text }], bots, outsiders }. Throws when GitHub does not answer.
+export function readReviewComments(query) {
+  const pullRequests = [];
+  let after;
+  // shortcut: the newest 100 pull requests, add paging when a repository needs older reviews
+  for (let page = 0; page < 2; page += 1) {
+    const { nodes, pageInfo } = query(reviewQuery, after ? { after } : {}).pullRequests;
+    pullRequests.push(...nodes);
+    if (!pageInfo.hasNextPage) break;
+    after = pageInfo.endCursor;
+  }
+  return { pullRequests: pullRequests.length, ...selectReviewComments(pullRequests) };
+}
+
+/** @returns {{ missing?: string, pullRequests?: number, comments?: any[], bots?: number, outsiders?: number }} */
 function readReviews(root) {
   try {
-    const query = openGitHub(root);
-    const pullRequests = [];
-    let after;
-    // shortcut: the newest 100 pull requests, add paging when a repository needs older reviews
-    for (let page = 0; page < 2; page += 1) {
-      const { nodes, pageInfo } = query(reviewQuery, after ? { after } : {}).pullRequests;
-      pullRequests.push(...nodes);
-      if (!pageInfo.hasNextPage) break;
-      after = pageInfo.endCursor;
-    }
-    return { pullRequests: pullRequests.length, ...selectReviewComments(pullRequests) };
+    return readReviewComments(openGitHub(root));
   } catch (error) {
     return { missing: error.message };
   }
