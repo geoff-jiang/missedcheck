@@ -140,7 +140,7 @@ test('a workflow that cannot be parsed is unknown once something is required', (
   write(repo, '.github/workflows/broken.yml', 'on: [pull_request\njobs: {');
   commitAll(repo, 'Broken');
   assert.equal(detect(repo, {}).applies, true);
-  assert.match(detect(repo, { required: { classic: ['lint'] } }).unknown, /broken\.yml: the YAML could not be parsed/);
+  assert.match(detect(repo, { required: { classic: ['lint'] } }).unknown, /broken\.yml`: the YAML could not be parsed/);
 });
 
 test('text from the repo and from GitHub cannot break out of the Markdown', (t) => {

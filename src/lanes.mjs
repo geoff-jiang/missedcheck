@@ -78,17 +78,25 @@ export function parseRules(text) {
   return { areas, sizeLimit, oneWayDoors, adopted };
 }
 
+// Some checkouts do not tell letter case, or two ways to write é, apart.
+const fold = (path) => path.normalize('NFC').toLowerCase();
 const covers = (area, path) => path === area || path.startsWith(`${area}/`);
-// Folders match whole names: `docs` is not `docs-site`. A door also matches in another letter case, because some checkouts do not tell them apart.
-const isDoor = (path, doors) => /^teralyst\.json$|^\.github(?:\/|$)|(?:^|\/)CODEOWNERS$/i.test(path) || doors.some((door) => covers(door.toLowerCase(), path.toLowerCase()));
+// Folders match whole names: `docs` is not `docs-site`. A door also matches in another spelling.
+const isDoor = (path, doors) => /^teralyst\.json$|^\.github(?:\/|$)|(?:^|\/)CODEOWNERS$/i.test(path) || doors.some((door) => covers(fold(door), fold(path)));
 export const areaOf = (path, areas) => areas.filter((area) => covers(area.path, path)).sort((a, b) => b.path.length - a.path.length)[0];
 
 export const lockfile = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|pubspec\.lock|Podfile\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
-export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated|min)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
+export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
 
 // The lines a change counts for the size limit: added and deleted, in every file but lock files and generated files.
 // `files` need a `filename`, and `additions` and `deletions` when the file has any.
 export const changedLines = (files) => files.filter(({ filename }) => !lockfile.test(filename) && !generated.test(filename)).reduce((sum, file) => sum + (file.additions ?? 0) + (file.deletions ?? 0), 0);
+
+// Files a person looks at instead of reading. Any other file without lines is one nobody read: an archive, a program, or code that Git takes for binary.
+const viewed = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|bmp|tiff?|heic|psd|woff2?|ttf|otf|eot|mp[34]|m4[av]|mov|webm|wav|ogg|flac|pdf)$/i;
+export const emptyFile = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+const unseen = ({ filename, status, sha, patch, additions, deletions }) => !patch && additions + deletions === 0 && ['added', 'modified', 'changed'].includes(status) && sha !== emptyFile && !viewed.test(filename);
+const submodule = ({ patch }) => /^[-+]Subproject commit [0-9a-f]{40,64}/m.test(patch ?? '');
 
 // What is wrong with the listing GitHub gave, or undefined. Counts from GitHub are trusted only when they agree.
 function listingProblem(files, changedFiles) {
@@ -113,13 +121,19 @@ export function pickLane({ files, changedFiles, rules, moved = false }) {
   if (problem) person({ kind: 'incomplete', ...problem });
 
   const known = files.filter((file) => typeof file?.filename === 'string');
+  const incomplete = (found, why) => { if (found.length) person({ kind: 'incomplete', why, paths: found.map(({ filename }) => filename) }); };
+  incomplete(known.filter(unseen), 'GitHub shows no lines of a file that is not an image, font, sound, video or PDF');
+  incomplete(known.filter(submodule), 'a submodule points at other commits, and what changed in them is not in this pull request');
   const doors = new Set();
   const outside = new Set();
   const touched = new Map();
   for (const file of known) {
     for (const path of [file.filename, file.previous_filename].filter(Boolean)) {
       const area = areaOf(path, areas);
+      // In another spelling the path may be in a stricter area too, and then both count.
+      const folded = areas.length ? areaOf(fold(path), areas.map((each) => ({ ...each, path: fold(each.path), as: each.path }))) : undefined;
       if (area) touched.set(area.path, area.lane);
+      if (folded) touched.set(folded.as, folded.lane);
       if (isDoor(path, oneWayDoors)) doors.add(path);
       else if (rules && !area) outside.add(path);
     }

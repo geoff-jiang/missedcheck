@@ -132,7 +132,7 @@ const denied = (message) => new Error(`gh could not read them: ${message}`);
 const notOffered = 'Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
 
 // Answers the way GitHub does, for facts({ github }). Every call is kept in `requests`.
-// required: { classic: ['name'], rules: ['name'] }, or 'refused', or 'not offered' (private repository, free plan).
+// required: { classic: ['name'], rules: ['name'], from: { ruleset_id, ruleset_source, ruleset_source_type } }, or 'refused', or 'not offered' (private repository, free plan).
 // pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, createdAt, reviewNodes: [{ state, submittedAt, author }], ... }]
 // issues: [{ playbook, key, state: 'open' | 'closed', reason: 'completed' | 'not_planned' }], the ones Teralyst opened. artifacts: [{ name, expired, size_in_bytes, expires_at }].
 // rulesets: [{ id, name }], and label: whether the `teralyst` label exists.
@@ -161,7 +161,7 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], 
       }
       if (path.startsWith('repos/acme/widgets/actions/artifacts?name=')) return { artifacts: artifacts.filter(({ name }) => name === decodeURIComponent(/name=([^&]*)/.exec(path)[1])) };
       if (required === 'refused') throw denied('Resource not accessible (HTTP 403)');
-      if (path === 'repos/acme/widgets/rulesets') return rulesets;
+      if (path.startsWith('repos/acme/widgets/rulesets?')) return rulesets;
       if (path === 'repos/acme/widgets/labels/teralyst') {
         if (label) return { name: 'teralyst' };
         throw denied('Not Found (HTTP 404)');
@@ -169,7 +169,7 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], 
       if (path === `repos/acme/widgets/branches/${branch}`) return { name: branch, protection: { enabled: Boolean(required.classic), required_status_checks: { contexts: required.classic ?? [] } } };
       if (required === 'not offered') throw denied(notOffered);
       if (path === `repos/acme/widgets/rules/branches/${branch}`) {
-        return [{ type: 'deletion' }, ...(required.rules ? [{ type: 'required_status_checks', parameters: { required_status_checks: required.rules.map((context) => ({ context })) } }] : [])];
+        return [{ type: 'deletion' }, ...(required.rules ? [{ type: 'required_status_checks', parameters: { required_status_checks: required.rules.map((context) => ({ context })) }, ruleset_id: 99, ruleset_source: 'acme/widgets', ruleset_source_type: 'Repository', ...required.from }] : [])];
       }
       throw denied(`Not Found (HTTP 404) for ${path}`);
     },

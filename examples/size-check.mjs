@@ -3,7 +3,7 @@
 //   node size-check.mjs spread [--limit <lines>] [--repo <owner/name>]
 // The first counts the lines the change from where <head> (default HEAD) branched from <base> adds and deletes, and fails over the limit (default 400).
 // Lock files and generated files are left out, with the same rule as the lane check of Teralyst (`sizeLimit` in teralyst.json), so the two never differ.
-// With --label, a person who is not the author, has write access, and added the label after the last push approves a change that is over the limit.
+// With --label, a person who wrote none of it, has write access, and added the label after the last push approves a change that is over the limit.
 // That needs the gh CLI, GITHUB_REPOSITORY and GH_TOKEN. Run it from a checkout of the base branch, so the change cannot edit its own judge.
 // `spread` prints how big the last merged pull requests of the repository in the current folder were. It needs the gh CLI and writes nothing.
 // Exit: 0 small enough or approved, 1 too big, 2 could not check.
@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 
 export const defaultLimit = 400;
 export const lockfile = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|flake\.lock|pubspec\.lock|Podfile\.lock|mix\.lock|packages\.lock\.json|gradle\.lockfile)$/;
-export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated|min)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
+export const generated = /(?:^|\/)(?:generated|__generated__)\/|\.(?:gen|generated)\.[^/]+$|\.pb\.go$|_pb2\.pyi?$|\.snap$/;
 
 export const countLines = (files) => files.filter(({ filename }) => !lockfile.test(filename) && !generated.test(filename)).reduce((sum, file) => sum + (file.additions ?? 0) + (file.deletions ?? 0), 0);
 
@@ -31,8 +31,8 @@ export function pushedAt(runs, sha) {
 }
 
 // Who approved a change that is over the limit, from the timeline of its pull request: the person who added the label last, if they are not the author,
-// are not a bot, added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
-export function approvedBy(timeline, { label, author, pushed, writes }) {
+// are not a bot, did not write or commit any of it (`wrote`, logins), added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
+export function approvedBy(timeline, { label, author, wrote = [], pushed, writes }) {
   let current;
   for (const event of [...timeline].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
     // Another base branch makes it another change.
@@ -45,6 +45,7 @@ export function approvedBy(timeline, { label, author, pushed, writes }) {
   if (!current) return { why: `nobody has added the label "${label}"` };
   if (!who?.login || who.type !== "User" || /\[bot\]$/i.test(who.login)) return { why: `the label "${label}" was added by something that is not a person` };
   if (who.login.toLowerCase() === String(author).toLowerCase()) return { why: `the label "${label}" was added by the author, who cannot approve their own change` };
+  if (wrote.some((login) => login.toLowerCase() === who.login.toLowerCase())) return { why: `the label "${label}" was added by ${who.login}, who wrote or committed part of the change` };
   if (!pushed || !later(current.created_at, pushed)) return { why: `the label "${label}" was added before the last push, so it may not cover what is there now` };
   let allowed;
   try {
@@ -109,10 +110,13 @@ function approval(head, label, number) {
   };
   const pull = api(`repos/${repo}/pulls/${number}`);
   if (git("rev-parse", head).trim() !== pull.head.sha) throw new Error("the pull request has a newer commit than the one checked. Run it again");
+  const commits = pages(`repos/${repo}/pulls/${number}/commits`);
+  if (commits.length !== pull.commits) throw new Error(`GitHub listed ${commits.length} of the ${pull.commits} commits, so who wrote them is not known`);
   const runs = pages(`repos/${repo}/actions/runs?event=pull_request_target&branch=${encodeURIComponent(pull.head.ref)}`, "workflow_runs");
   return approvedBy(pages(`repos/${repo}/issues/${number}/timeline`), {
     label,
     author: pull.user.login,
+    wrote: commits.flatMap(({ author, committer }) => [author?.login, committer?.login]).filter(Boolean),
     pushed: pushedAt(runs, pull.head.sha),
     writes: (login) => ["admin", "maintain", "write"].includes(api(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`).permission),
   });

@@ -37,21 +37,21 @@ const whole = (value, what) => {
   return value;
 };
 
-// The numbers of the pull requests an event is about. A pull request of a fork has no link from a workflow_run, so those are found by head repository and commit.
+// The pull requests an event is about, each { number, head }, with the head only when they were listed. A pull request of a fork has no link from a workflow_run, so those are found by head repository and commit.
 function targets({ owner, name, rest }, eventName, event, branch) {
-  const open = () => readPages(rest, `repos/${owner}/${name}/pulls?state=open&base=${encodeURIComponent(branch)}`);
+  const open = (wanted = () => true) => readPages(rest, `repos/${owner}/${name}/pulls?state=open&base=${encodeURIComponent(branch)}`).filter(wanted).map(({ number, head }) => ({ number, head: head?.sha }));
   switch (eventName) {
     case 'pull_request_target':
       // Editing a title or a description changes nothing that is checked. Changing the target does.
-      return event.action === 'edited' && !event.changes?.base ? [] : [whole(event.pull_request?.number, 'pull request number')];
+      return event.action === 'edited' && !event.changes?.base ? [] : [{ number: whole(event.pull_request?.number, 'pull request number') }];
     case 'workflow_run': {
       const { head_sha: head, head_repository: repository } = event.workflow_run ?? {};
       if (!/^[0-9a-f]{40}$/.test(head ?? '')) throw new Error('the event has no usable commit');
       const id = whole(repository?.id, 'head repository');
-      return open().filter((pull) => pull.head?.sha === head && pull.head.repo?.id === id).map((pull) => pull.number);
+      return open((pull) => pull.head?.sha === head && pull.head.repo?.id === id);
     }
-    case 'push': return event.ref === `refs/heads/${branch}` ? open().map((pull) => pull.number) : [];
-    case 'workflow_dispatch': return open().map((pull) => pull.number);
+    case 'push': return event.ref === `refs/heads/${branch}` ? open() : [];
+    case 'workflow_dispatch': return open();
     default: throw new Error(`--post does not handle the ${eventName} event`);
   }
 }
@@ -77,17 +77,28 @@ export function postLane(github, { eventName, event, runUrl, summary = () => {} 
   const repo = `repos/${owner}/${name}`;
   const status = (sha, state, description) => rest(`${repo}/statuses/${sha}`, '--method', 'POST', '-f', `state=${state}`, '-f', `context=${context}`, '-f', `description=${description}`, ...(runUrl ? ['-f', `target_url=${runUrl}`] : []));
   const branch = rest(repo).default_branch;
-  const numbers = targets(github, eventName, event, branch);
+  const pulls = targets(github, eventName, event, branch);
   const posted = [];
   const failed = [];
-  for (const pull of numbers) {
-    let head;
+  // Until there is an answer, an old success must not stand. All of them first: a run that stops half way leaves the rest pending.
+  const pending = new Set();
+  const wait = (sha) => {
+    if (pending.has(sha)) return;
+    status(sha, 'pending', 'Checking the lane');
+    pending.add(sha);
+  };
+  for (const { head } of pulls.filter((pull) => pull.head)) {
+    try {
+      wait(head);
+    } catch {} // Tried again below, where a refusal is reported.
+  }
+  for (const { number: pull, head: listed } of pulls) {
+    let head = listed;
     try {
       const found = rest(`${repo}/pulls/${pull}`);
       if (found.state !== 'open' || found.base.ref !== branch) continue;
       head = found.head.sha;
-      // Until there is an answer, an old success must not stand.
-      status(head, 'pending', 'Checking the lane');
+      wait(head);
       const result = readCheck(github, pull);
       if (rest(`${repo}/pulls/${pull}`).head.sha !== result.pullRequest.head) {
         posted.push({ number: pull, head: result.pullRequest.head, skipped: 'a newer commit came in, and it has its own run' });
@@ -97,6 +108,7 @@ export function postLane(github, { eventName, event, runUrl, summary = () => {} 
       const description = describe(result);
       summary([`## Pull request #${pull}`, '', formatCheck(result), ...enforcement(github, branch).map((note) => `> ${note}`), ''].join('\n'));
       status(result.pullRequest.head, state, description);
+      pending.delete(head); // Another pull request may have the same commit, and its check starts from pending too.
       posted.push({ number: pull, head: result.pullRequest.head, state, description });
     } catch (error) {
       failed.push({ number: pull, why: withoutGh(error) });

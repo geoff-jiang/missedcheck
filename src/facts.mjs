@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { isCode, isTestFile, silencersAdded, sourceStays } from '../examples/weakened-checks.mjs';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
-import { plain } from './markdown.mjs';
+import { code, plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
 // Vendored, generated, example, fixture and template files are copies and output, not the team's own work.
@@ -96,7 +96,7 @@ function readPackages(source, manifest) {
     try {
       return { dir, manifest: { scripts: {}, ...JSON.parse(texts.get(`${dir}/package.json`)) } };
     } catch {
-      return { dir, manifest: { missing: `${dir}/package.json could not be parsed` } };
+      return { dir, manifest: { missing: `${code(`${dir}/package.json`)} could not be parsed` } };
     }
   })];
 }
@@ -122,7 +122,7 @@ function readJobs(value, scripts, workflows, trail = []) {
       return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))] }];
     }
     const path = /^\.\/(\.github\/workflows\/[^/@]+\.ya?ml)$/.exec(job.uses)?.[1];
-    if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${job.uses}, which this tool cannot read` }];
+    if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${code(job.uses)}, which this tool cannot read` }];
     return readJobs(workflows.get(path), scripts, workflows, [...trail, path]).map((called) => ({
       ...called, id: `${id}/${called.id}`, top: id, name: `${name} / ${called.name}`, needs: [...needs, ...called.needs.map((need) => `${id}/${need}`)],
       matrix: called.matrix || base.matrix, conditional: called.conditional || base.conditional,
@@ -154,7 +154,7 @@ function readWorkflows(source, scripts) {
     }
   }
   return paths.map((path) => {
-    if (broken.has(path)) return { path, missing: `${path}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
+    if (broken.has(path)) return { path, missing: `${code(path)}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
     const value = values.get(path);
     const events = eventMap(value.on);
     const { paths: only, 'paths-ignore': ignored } = events.pull_request ?? {};

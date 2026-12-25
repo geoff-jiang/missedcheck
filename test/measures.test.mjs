@@ -294,7 +294,7 @@ test('what an area still needs before a person may move it', (t) => {
   const bar = (github) => eligibility(...open(repo, github)).find(({ path }) => path === 'src');
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [proof] })), {
     path: 'src', lane: 'person', to: 'proof', eligible: true,
-    met: ['the default branch requires checks', 'a playbook adopted here is proven by a CI run', 'an unexpired proof artifact exists'], unmet: [], unknown: [],
+    met: ['the default branch requires checks', 'a playbook adopted here links to the Actions run that proved it', 'an unexpired proof artifact exists'], unmet: [], unknown: [],
   });
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [{ ...proof, expired: true }] })).unmet, ['an unexpired proof artifact exists']);
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [{ ...proof, size_in_bytes: 0 }] })).unmet, ['an unexpired proof artifact exists']);

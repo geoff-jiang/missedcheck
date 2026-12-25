@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { git } from './audit.mjs';
 import { bot, readBlobs } from './facts.mjs';
 import { readIssues } from './issues.mjs';
-import { areaOf, generated, laneNames, lockfile, parseRules, pickLane, proofName } from './lanes.mjs';
+import { areaOf, emptyFile, generated, laneNames, lockfile, parseRules, pickLane, proofName } from './lanes.mjs';
 import { plain } from './markdown.mjs';
 import { fixTitle } from './playbooks/fix-needs-failing-test.mjs';
 import { playbooks } from './playbooks/index.mjs';
@@ -97,6 +97,7 @@ export function parsePatch(text) {
       additions: hunks.filter((line) => line.startsWith('+')).length,
       deletions: hunks.filter((line) => line.startsWith('-')).length,
       patch: hunks.join('\n').trimEnd(),
+      ...(meta.some((line) => /^index 0+\.\.e69de29/.test(line)) && { sha: emptyFile }),
     };
   });
 }
@@ -466,7 +467,7 @@ function hasWorkingProof(facts, options, path) {
 }
 
 // What each area still needs before a person may move it one lane. Eligible is not safe, and only a person changes a lane.
-// person to proof: required checks, a playbook proven by a CI run, and proof that works. proof to checks: stop-hidden-flakes and protect-the-tests in place,
+// person to proof: required checks, a playbook with a link to an Actions run (the link is not opened), and proof that works. proof to checks: stop-hidden-flakes and protect-the-tests in place,
 // 10 merged changes at least 14 days old since the last move with no reverts and at most one follow-up fix, and teralyst/lane required, which `checks` never goes without.
 // Changes older than the 90 days that were read are not counted, so an old move can only make an area look less ready.
 export function eligibility(facts, options) {
@@ -487,7 +488,7 @@ export function eligibility(facts, options) {
     if (to === 'proof') {
       if (required.missing) unknown.push(`whether the default branch requires checks could not be read: ${required.missing}`);
       else judge('the default branch requires checks', required.unavailable ? false : required.names.length > 0);
-      judge('a playbook adopted here is proven by a CI run', adopted.some(({ provenBy }) => isCiRun(provenBy)));
+      judge('a playbook adopted here links to the Actions run that proved it', adopted.some(({ provenBy }) => isCiRun(provenBy)));
       try {
         judge('an unexpired proof artifact exists', hasWorkingProof(facts, options, path));
       } catch (error) {
