@@ -351,3 +351,14 @@ console.log(JSON.stringify([...text.matchAll(/--\\s*found:\\s*([\\w-]+)/g)].map(
   }
   assert.match(run(directory, process.execPath, [script, 'm.sql'], undefined, { SQUAWK: 'no-such-squawk-command' }).stderr, /could not run Squawk/);
 });
+
+test('a folder name with shell characters is quoted in the printed job, which can only read', (t) => {
+  const repo = fixture(t);
+  write(repo, 'package.json', JSON.stringify({ name: 'a', dependencies: { pg: '8' } }));
+  write(repo, "it's $(id)/migrations/1.sql", 'CREATE INDEX i ON old_table (a);');
+  commitAll(repo, 'Migrations');
+  const { fill } = detect(repo);
+  const job = safeMigrations.steps(fill)[1];
+  assert.ok(job.includes(`-- 'it'\\''s $(id)/migrations' |`), job);
+  assert.match(job, /permissions:\n\s+contents: read\n/);
+});

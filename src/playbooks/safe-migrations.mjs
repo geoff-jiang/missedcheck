@@ -334,17 +334,21 @@ export default {
 
   steps({ tool, tools, dirs, manager, workspace, versions, workflow, prisma, instructions }) {
     const run = runners[manager] ?? 'npx --yes squawk-cli@<version>';
-    const pathspec = dirs.join(' ');
+    // Folder names come from the repository and end up in a shell command.
+    const pathspec = dirs.map((dir) => (/^[\w./-]+$/.test(dir) ? dir : `'${dir.replaceAll("'", "'\\''")}'`)).join(' ');
     const guess = versions.length ? `This tool found ${versions.map(({ major, file }) => `${code(`postgres:${major}`)} in ${code(file)}`).join(', ')}, which may not be production.` : 'No Postgres version was found in the CI or compose files, so ask the person.';
     const job = `name: Migration safety
 on: pull_request
+permissions:
+  contents: read
 jobs:
   squawk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       # Copy the Node setup and install steps from ${workflow ?? 'an existing workflow'}.
       - name: Applied migrations stay unchanged, new ones pass Squawk
         env:
