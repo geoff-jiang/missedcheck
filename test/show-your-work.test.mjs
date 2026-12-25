@@ -28,7 +28,7 @@ const applies = (outcome) => { assert.equal(outcome.applies, true, JSON.stringif
 
 test('it is listed after one-command-setup and waits for it', () => {
   assert.deepEqual(showYourWork.after, ['one-command-setup']);
-  const facts = { source: { revision: 'abcdef1234' } };
+  const facts = { source: { revision: 'abcdef1234', files: [] } };
   const make = (name, after, outcome) => ({ name, title: name, cost: '', after, detect: () => outcome, steps: () => ['s'], proof: () => 'p', undo: () => 'u' });
   const wait = choose(facts, [make('show-your-work', ['one-command-setup'], { applies: true, why: ['w'], key: 'k', fill: {} }), make('one-command-setup', [], { applies: true, why: ['w'], key: 'k', fill: {} })], false);
   assert.equal(wait.suggestion.name, 'one-command-setup');

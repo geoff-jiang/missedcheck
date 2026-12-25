@@ -1,7 +1,7 @@
 import { weakenedChecks } from '../examples/weakened-checks.mjs';
 
 // Pure rules for `teralyst check`: nothing here reads GitHub. src/check.mjs does that and passes in what it found.
-//   parseRules(text)                                -> { areas, sizeLimit, oneWayDoors, adopted }, or throws an Error that names the problem
+//   parseRules(text)                                -> { areas, sizeLimit, oneWayDoors, adopted, skipped }, or throws an Error that names the problem
 //   pickLane({ files, changedFiles, rules, moved }) -> { lane, reasons, lines, proofAreas }
 //   judgeApprovals({ reviews, head, author, written, access }) -> { approvers, ignored }
 //   judgeProof(areas, artifacts, head, now)         -> [{ area, name, found, why }]
@@ -51,9 +51,9 @@ export function parseRules(text) {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('it must hold one JSON object');
   const older = Object.keys(data).filter((key) => ['level', 'oldProblems', 'comments', 'reviewedAt'].includes(key));
-  if (older.length) fail(`${older.map((key) => `"${key}"`).join(', ')} ${older.length === 1 ? 'was a setting' : 'were settings'} of an older Teralyst and ${older.length === 1 ? 'is' : 'are'} not used any more. Delete ${older.length === 1 ? 'it' : 'them'}, and list the areas of this version: areas, sizeLimit, oneWayDoors, adopted. \`teralyst start\` says how`);
-  const unknown = Object.keys(data).find((key) => !['areas', 'sizeLimit', 'oneWayDoors', 'adopted'].includes(key));
-  if (unknown) fail(`"${unknown}" is not read. Known: areas, sizeLimit, oneWayDoors, adopted`);
+  if (older.length) fail(`${older.map((key) => `"${key}"`).join(', ')} ${older.length === 1 ? 'was a setting' : 'were settings'} of an older Teralyst and ${older.length === 1 ? 'is' : 'are'} not used any more. Delete ${older.length === 1 ? 'it' : 'them'}, and list the areas of this version: areas, sizeLimit, oneWayDoors, adopted, skipped. \`teralyst start\` says how`);
+  const unknown = Object.keys(data).find((key) => !['areas', 'sizeLimit', 'oneWayDoors', 'adopted', 'skipped'].includes(key));
+  if (unknown) fail(`"${unknown}" is not read. Known: areas, sizeLimit, oneWayDoors, adopted, skipped`);
 
   const areas = readList(data.areas, 'areas').map((entry) => {
     const { path, lane } = readEntry(entry, 'areas', ['path', 'lane']);
@@ -75,7 +75,22 @@ export function parseRules(text) {
     for (const field of ['playbook', 'area', 'provenBy']) if (typeof item[field] !== 'string' || !item[field]) fail(`each entry of "adopted" needs a "${field}"`);
     return { playbook: item.playbook, area: item.area, provenBy: item.provenBy };
   });
-  return { areas, sizeLimit, oneWayDoors, adopted };
+  const skipped = readList(data.skipped, 'skipped').map((entry) => {
+    const { playbook, reason } = readEntry(entry, 'skipped', ['playbook', 'reason']);
+    for (const [field, value] of Object.entries({ playbook, reason })) if (typeof value !== 'string' || !value.trim()) fail(`each entry of "skipped" needs a "${field}"`);
+    return { playbook, reason };
+  });
+  return { areas, sizeLimit, oneWayDoors, adopted, skipped };
+}
+
+// The rules at the revision that `facts` reads: null without a teralyst.json, and { missing } when it cannot be read.
+export function currentRules({ source: { files, read } }) {
+  if (!files.includes('teralyst.json')) return null;
+  try {
+    return parseRules(read('teralyst.json'));
+  } catch (error) {
+    return { missing: error.message };
+  }
 }
 
 // Some checkouts do not tell letter case, or two ways to write é, apart.

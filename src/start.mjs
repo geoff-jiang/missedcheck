@@ -1,7 +1,8 @@
 import { otherCi } from './audit.mjs';
 import { isOwn, kinds, readFacts } from './facts.mjs';
 import { block, code, npxNote, plain } from './markdown.mjs';
-import { areaStats, currentRules, docsFile, folders, laneMap } from './measures.mjs';
+import { currentRules } from './lanes.mjs';
+import { areaStats, docsFile, folders, laneMap } from './measures.mjs';
 import { doorPaths } from './playbooks/guard-one-way-doors.mjs';
 import { playbooks } from './playbooks/index.mjs';
 import { perArea } from './status.mjs';
@@ -64,6 +65,7 @@ export function readStart(directory, { ref = 'HEAD', github, now } = {}) {
   return {
     revision: facts.source.revision,
     rules,
+    written: known && JSON.parse(facts.source.read('teralyst.json')),
     enforced: known ? laneMap(facts, options) : undefined,
     basics: readBasics(facts),
     candidates: readCandidates(facts, options, known),
@@ -71,6 +73,7 @@ export function readStart(directory, { ref = 'HEAD', github, now } = {}) {
       offer: results.filter(({ status, waitingFor }) => status === 'applies' && !waitingFor.length),
       waiting: results.filter(({ status, waitingFor }) => status === 'applies' && waitingFor.length),
       undecided: results.filter(({ status }) => status === 'unknown'),
+      skipped: results.filter(({ status }) => status === 'skipped'),
     },
     alone: pullRequests.missing ? undefined : new Set(pullRequests.map(({ author }) => author)).size === 1,
     instructions: ['AGENTS.md', 'CLAUDE.md'].find((path) => facts.source.files.includes(path)) ?? 'AGENTS.md',
@@ -136,13 +139,12 @@ function questions({ candidates, playbooks: found, rules }) {
   ];
 }
 
-function skeleton({ rules, candidates }) {
-  const known = rules && !rules.missing ? rules : undefined;
+// What is in the file stays, so that a second run loses no answer.
+function skeleton({ written, candidates }) {
   return JSON.stringify({
-    areas: [...(known?.areas ?? []), { path: candidates.recommended?.path ?? '<area>', lane: 'person' }],
-    ...(known?.sizeLimit && known.sizeLimit !== 400 ? { sizeLimit: known.sizeLimit } : {}),
-    oneWayDoors: [...new Set([...(known?.oneWayDoors ?? []), ...(candidates.doors ?? [])])],
-    ...(known?.adopted.length ? { adopted: known.adopted } : {}),
+    ...written,
+    areas: [...(written?.areas ?? []), { path: candidates.recommended?.path ?? '<area>', lane: 'person' }],
+    oneWayDoors: [...new Set([...(written?.oneWayDoors ?? []), ...(candidates.doors ?? [])])],
   }, null, 2);
 }
 
@@ -153,6 +155,7 @@ function playbookSection({ playbooks: found, rules }) {
   const out = [...found.offer.length ? ['One pull request each, in this order. Fetch each one with `teralyst suggest --only <name>`.'] : [], ...lines];
   if (found.offer.length) out.push('', 'After each one is merged by the developer, plant the bug it should catch, see the check fail on GitHub, and remove the bug. Then add `{ "playbook": "<name>", "area": "<area>", "provenBy": "<link to the failing run>" }` to `adopted` in `teralyst.json`, in a small pull request. A link to an Actions run is shown as such. Anything else is shown as "shown by the team". If no run on GitHub can fail, because there is no GitHub or because the playbook only changes a setting that no workflow reads, leave the entry out and say so in the report. Try changes in a scratch clone, not in this checkout.');
   if (found.waiting.length) out.push('', `Waiting for another playbook first: ${found.waiting.map(({ name, waitingFor }) => `${code(name)} (after ${list(waitingFor)})`).join(', ')}.`);
+  if (found.skipped.length) out.push('', `The team skipped these, so do not bring them up: ${found.skipped.map(({ name, reason }) => `${code(name)} (${reason})`).join(', ')}.`);
   if (found.undecided.length) out.push('', 'These could not be decided from what was read, and each says why. Decide with what you can run, and ask the developer:', ...found.undecided.map(({ name, reason }) => `- ${code(name)}: ${reason}`));
   return out;
 }
@@ -164,7 +167,7 @@ export function formatStart(start) {
     ['Basics first', basicsSection(start)],
     ['Choose one area', areaSection(start)],
     ['Ask once', ['Send one message with these questions, each with its recommendation. Say that "yes to all" accepts every recommendation, and that a yes lets you create branches and open pull requests, but not merge them, change repository settings or move an area to another lane.', '', ...questions(start).map((question, index) => `${index + 1}. ${question}`)]],
-    ['Write teralyst.json', ['Put the answers in `teralyst.json`, with every new area in the `person` lane, and open a pull request. The developer merges it. The size limit is 400 lines when the file says nothing: add `"sizeLimit": <number>` only for another answer.', '', block(skeleton(start), 'json')]],
+    ['Write teralyst.json', ['Put the answers in `teralyst.json`, with every new area in the `person` lane, and open a pull request. The developer merges it. The size limit is 400 lines when the file says nothing: add `"sizeLimit": <number>` only for another answer. For each playbook the developer says no to, ask why in a few words and add `{ "playbook": "<name>", "reason": "<their words>" }` to `skipped`. Then nobody suggests it again.', '', block(skeleton(start), 'json')]],
     ['Do the playbooks that apply', playbookSection(start)],
     ['Repeated review comments', ['Run `teralyst history`. When 3 or more comments from people, in 2 or more pull requests, ask for the same thing, do `teralyst suggest --only ban-pattern`.']],
     ['One line for the agent instructions', [`Add this line to ${code(instructions)}, in a pull request: "When someone corrects you on something a tool could catch, propose the check in the same pull request."`]],

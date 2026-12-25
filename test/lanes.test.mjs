@@ -17,7 +17,7 @@ const lane = (...paths) => pick(paths.map((path) => file(path))).lane;
 const kinds = (picked) => picked.reasons.filter((reason) => reason.lane === 'person').map((reason) => reason.kind);
 
 test('teralyst.json is read with its defaults', () => {
-  assert.deepEqual(parseRules('{}'), { areas: [], sizeLimit: 400, oneWayDoors: [], adopted: [] });
+  assert.deepEqual(parseRules('{}'), { areas: [], sizeLimit: 400, oneWayDoors: [], adopted: [], skipped: [] });
   const full = parseRules(JSON.stringify({ areas: [{ path: 'docs', lane: 'checks' }], sizeLimit: 10, oneWayDoors: ['db'], adopted: [{ playbook: 'show-your-work', area: 'docs', provenBy: 'https://example.com/1' }] }));
   assert.equal(full.sizeLimit, 10);
   assert.equal(full.adopted[0].provenBy, 'https://example.com/1');
@@ -43,6 +43,10 @@ test('a broken teralyst.json is an error that names the problem', () => {
   for (const sizeLimit of [0, -1, 1.5, '400', null, 1e100]) broken({ sizeLimit }, /"sizeLimit" must be a whole number/);
   broken({ adopted: [{ playbook: 'a', area: 'b' }] }, /needs a "provenBy"/);
   broken({ adopted: [{ playbook: 'a', area: 'b', provenBy: 'c', extra: 1 }] }, /"extra"/);
+  broken({ skipped: ['a'] }, /each entry of "skipped" must be an object/);
+  broken({ skipped: [{ playbook: 'a' }] }, /needs a "reason"/);
+  broken({ skipped: [{ playbook: 'a', reason: ' ' }] }, /needs a "reason"/);
+  broken({ skipped: [{ playbook: 'a', reason: 'b', until: 'c' }] }, /"until", which is not read/);
 });
 
 test('two areas whose proof names would clash are an error', () => {

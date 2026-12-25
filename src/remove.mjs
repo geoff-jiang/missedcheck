@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { readPages } from './check.mjs';
 import { readFacts } from './facts.mjs';
 import { code, npxNote, plain } from './markdown.mjs';
-import { currentRules } from './measures.mjs';
+import { currentRules } from './lanes.mjs';
 import { context } from './post.mjs';
 import { playbooks } from './playbooks/index.mjs';
 
