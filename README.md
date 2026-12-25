@@ -98,6 +98,59 @@ and never edits your files or runs your scripts. When it isn't sure, it asks.
 **Works with** Git repos that have a `package.json` at the root. Workflow patches need
 GitHub Actions. Hooks need Claude Code on macOS or Linux.
 
+## Block a merge until the right check is done
+
+`teralyst check --pr 12` says which **lane** a pull request is in and what it still needs. The
+lanes are set in `teralyst.json` on the default branch, never in the pull request:
+
+| Lane | What a change needs before merging |
+| --- | --- |
+| `person` (the default) | Another person with write access approves the latest commit |
+| `proof` | CI captured proof (an artifact named `teralyst-proof-<area>`) for the latest commit, and another person approves it |
+| `checks` | Nothing more than the required checks |
+
+```json
+{
+  "areas": [{ "path": "docs", "lane": "checks" }, { "path": "apps/web/src/settings", "lane": "proof" }],
+  "sizeLimit": 400,
+  "oneWayDoors": ["packages/db/migrations"]
+}
+```
+
+A change gets the strictest lane of the files it touches. Files outside every area, one-way doors
+(`teralyst.json`, `.github`, code owners and your own list), changes over `sizeLimit` lines, and changes that delete,
+skip or loosen a check are always `person`.
+
+**Set it up** (an administrator reads and applies each step; Teralyst only prints):
+
+```sh
+teralyst check --workflow > lane.patch   # two workflows: one runs the check, one tells it about reviews
+git apply lane.patch                     # read it first, then commit it to the default branch
+teralyst check --ruleset > ruleset.json  # the rule that requires teralyst/lane, from GitHub Actions only
+gh api --method POST repos/{owner}/{repo}/rulesets --input ruleset.json
+```
+
+The check runs on every pull request into the default branch, after every review, and after any
+workflow that makes proof. It posts one status, `teralyst/lane`, on the latest commit, and the run
+summary explains it. To start the check after another workflow that makes proof, add that workflow's
+name under `workflow_run` in `.github/workflows/teralyst-lane.yml`. It never checks out or runs the
+pull request's code. When `teralyst.json` changes on the default branch, every open pull request is
+checked again.
+
+**What it blocks:** merging a pull request whose lane needs an approval or proof that is not there.
+**What it does not:**
+
+- It does not judge your required checks, which GitHub does. It is not a code review.
+- Anyone who can push a workflow to the repository can forge a pass. This guards against mistakes
+  and shortcuts, not a determined insider.
+- Someone working alone gets advice only, because GitHub does not let anyone approve their own pull
+  request, unless their agent has its own account.
+- Merge queues are not supported: a queue never gets `teralyst/lane` for its own commits.
+- On a private repository whose plan has no rulesets, the check runs and only advises.
+
+**To remove it:** delete the ruleset (`gh api repos/{owner}/{repo}/rulesets`, then
+`gh api --method DELETE repos/{owner}/{repo}/rulesets/<id>`) and the two workflow files.
+
 ## Use it without an agent
 
 Needs Node 22 or later and Git. It isn't on npm yet, so install it from GitHub:
