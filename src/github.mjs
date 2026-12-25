@@ -131,3 +131,20 @@ export function readReruns(rest, { owner, name }, paths, now = Date.now()) {
   }
   return { runs: total, reruns };
 }
+
+export const testTimeLimits = { workflows: 3, runs: 5 };
+
+// The longest test step of each of the newest pull request runs that passed, in seconds. `wanted` is [{ path, steps }], with the step names as GitHub shows them.
+// At most 1 request for each of the first 3 workflows, and 1 for each of their newest 5 runs.
+export function readTestTimes(rest, { owner, name }, wanted) {
+  const base = `repos/${owner}/${name}/actions`;
+  return wanted.slice(0, testTimeLimits.workflows).flatMap(({ path, steps }) => {
+    const { workflow_runs: runs } = rest(`${base}/workflows/${encodeURIComponent(path.replace(/^.*\//, ''))}/runs?event=pull_request&status=success&per_page=${testTimeLimits.runs}`);
+    const seconds = runs.flatMap(({ id }) => {
+      const took = rest(`${base}/runs/${id}/jobs?per_page=100`).jobs.flatMap((job) => job.steps ?? [])
+        .filter((step) => step.conclusion === 'success' && steps.includes(step.name)).map((step) => (Date.parse(step.completed_at) - Date.parse(step.started_at)) / 1000);
+      return took.length ? [Math.max(...took)] : [];
+    }).sort((a, b) => a - b);
+    return seconds.length ? [{ path, runs: seconds.length, median: seconds[Math.floor(seconds.length / 2)] }] : [];
+  });
+}

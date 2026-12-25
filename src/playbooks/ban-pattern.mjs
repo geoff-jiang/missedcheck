@@ -15,10 +15,10 @@ const command = { eslint: /(?:^|[\s;&|])eslint(?=\s|$)/, oxlint: /(?:^|[\s;&|])o
 const sourceFile = /\.(?:[cm]?[jt]sx?)$/;
 const notSource = /\.d\.ts$|[._-](?:test|spec)\.|\.config\.|(?:^|\/)(?:__tests__|tests?|e2e|spec|samples?)\//;
 
-const run = (manager, ...words) => [...(runner[manager] ?? runner.npm), ...words];
+export const run = (manager, ...words) => [...(runner[manager] ?? runner.npm), ...words];
 
 // Which of the three linters the repository uses, with the file that shows it: a config file, a dependency, or a command in a script or workflow job.
-function linters(facts, packages, workflows) {
+export function linters(facts, packages, workflows) {
   const { files } = facts.source;
   const found = new Map();
   const commands = [
