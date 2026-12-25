@@ -86,7 +86,7 @@ function commandsOf(steps, packages) {
         dir = posix.normalize(posix.join(dir, cd[1]));
         return [];
       }
-      return expand(part, dir, packages).map((reached) => ({ ...reached, ...where, matrix: Boolean(matrix) }));
+      return expand(part, dir, packages).map((reached) => ({ ...reached, step: part, ...where, matrix: Boolean(matrix) }));
     });
   });
 }
@@ -218,7 +218,7 @@ export default {
       const summary = `- if: \${{ !cancelled() }}\n  run: |\n    echo "## Failed tests, attempt \${{ github.run_attempt }}" >> "$GITHUB_STEP_SUMMARY"\n    jq -r '${failed[runner]}' test-results.json >> "$GITHUB_STEP_SUMMARY"`;
       const loop = runner === 'playwright' ? `${exec} playwright test <file> --repeat-each=30 --retries=0` : `for i in $(seq 30); do ${exec} ${runner}${runner === 'vitest' ? ' run' : ''} <file> || break; done`;
       return [
-        `Make each attempt leave a report. In ${code(command.file)}, job ${code(command.job)} runs ${code(command.line)}. Add ${code(flags[runner])} to that command${runner === 'playwright' ? `, and set ${code('PLAYWRIGHT_JSON_OUTPUT_FILE=test-results.json')} (${code('--reporter')} replaces the reporters in the config)` : ''}, then add steps after it:\n${indent(upload('test-results-${{ github.run_attempt }}', 'test-results.json'))}\n${indent(block(summary, 'yaml'))}\n   Keep the reruns as they are for now. A test listed in an attempt that failed, and green in the attempt that followed, is a flake. ${code('gh run view <run id> --attempt 1 --log-failed')} shows the first attempt of the runs found above.${command.matrix ? '\n   This job uses a matrix, so add a matrix value to the artifact name. Two jobs cannot upload the same name.' : ''}`,
+        `Make each attempt leave a report. In ${code(command.file)}, job ${code(command.job)} runs ${code(command.step)}${command.step === command.line ? '' : `, which reaches ${code(command.line)} in a package script`}. Add ${code(flags[runner])} to ${command.step === command.line ? 'that command' : `${code(command.line)}, in the script or by calling it directly in the job. Flags after ${code('npm test')} are dropped without ${code('--')}`}${runner === 'playwright' ? `, and set ${code('PLAYWRIGHT_JSON_OUTPUT_FILE=test-results.json')} (${code('--reporter')} replaces the reporters in the config)` : ''}, then add steps after it:\n${indent(upload('test-results-${{ github.run_attempt }}', 'test-results.json'))}\n${indent(block(summary, 'yaml'))}\n   Keep the reruns as they are for now. A test listed in an attempt that failed, and green in the attempt that followed, is a flake. ${code('gh run view <run id> --attempt 1 --log-failed')} shows the first attempt of the runs found above.${command.matrix ? '\n   This job uses a matrix, so add a matrix value to the artifact name. Two jobs cannot upload the same name.' : ''}`,
         `Take the test that appears most often in the failed attempts. Reproduce it by running its file alone until it fails:\n${indent(block(loop, 'sh'))}`,
         'Fix the cause. Do not add sleeps, longer timeouts or more retries.',
         `If it cannot be fixed now, add it to ${code('flaky-quarantine.json')} with an owner and an expiry date, no more than 30 days away:\n${indent(block(entry, 'json'))}\n   The test still runs and its result still shows. The list only records who is responsible.`,
@@ -241,7 +241,7 @@ export default {
 
   proof({ mode, retrying, runner }) {
     if (mode === 'reruns') {
-      return `Add a test that fails on the first attempt and passes on the second:\n${block(`${runner === 'vitest' ? "import { expect, test } from 'vitest';\n\n" : ''}test('flaky proof', () => {\n  expect(process.env.GITHUB_RUN_ATTEMPT ?? '2').not.toBe('1');\n});`, 'js')}\nOpen a draft pull request, wait for the red job, then use "Re-run failed jobs". Expected: attempt 2 is green, and the summary of attempt 1 lists ${code('flaky proof')}. Close the pull request without merging.`;
+      return `Add a test that fails on the first attempt and passes on the second:\n${block(`${{ vitest: "import { expect, test } from 'vitest';\n\n", playwright: "import { expect, test } from '@playwright/test';\n\n" }[runner] ?? ''}test('flaky proof', () => {\n  expect(process.env.GITHUB_RUN_ATTEMPT ?? '2').not.toBe('1');\n});`, 'js')}\nOpen a draft pull request, wait for the red job, then use "Re-run failed jobs". Expected: attempt 2 is green, and the summary of attempt 1 lists ${code('flaky proof')}. Close the pull request without merging.`;
     }
     const { config, dir, testDir } = retrying;
     const spec = posix.join(dir, testDir, 'flaky-proof.spec.ts');

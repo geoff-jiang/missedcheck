@@ -230,7 +230,7 @@ jobs:
       - uses: ${actions.download}
         with: { name: ${proof}, path: ${proof} }
       - run: node ${script} check ${proof} --require ${required}`;
-    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')}, not ${code('pull_request_target')}, with read-only permissions and no secrets, and no pull request text goes into a shell line, so a pull request from a fork can run only what it already could. It does not post to the pull request, because a fork gets no write access: link the artifact by hand. If you make it a required check, move the path filter into the jobs, because a required workflow that the filter skips stays pending and blocks every other pull request.`;
+    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')}, not ${code('pull_request_target')}, with read-only permissions and no secrets, and no pull request text goes into a shell line, so a pull request from a fork can run only what it already could. It does not post to the pull request, because a fork gets no write access: link the artifact by hand. If you make it a required check, replace the path filter with an ${code('if:')} on the jobs that reads the changed files from an earlier job, because a required workflow that the filter skips stays pending and blocks every other pull request.`;
 
     const judge = 'Look at the screenshots yourself. Proof shows what the script did, not that it was the right thing, so say in the pull request what each picture shows, and what it does not.';
     return [area, task, before, upload, presence, judge];
@@ -242,6 +242,6 @@ jobs:
   },
 
   undo({ proof }) {
-    return `Delete ${code('.github/workflows/proof.yml')} and ${code('.github/scripts/proof-check.mjs')}, and the proof test with the config or flow that only it uses. Nothing else depends on them. Artifacts named ${code(proof)} expire on their own.`;
+    return `If ${code('proof-check')} was made a required check, remove it from the ruleset first, because a required check that never runs blocks every pull request. Then delete ${code('.github/workflows/proof.yml')} and ${code('.github/scripts/proof-check.mjs')}, and the proof test with the config or flow that only it uses. Nothing else depends on them. Artifacts named ${code(proof)} expire on their own.`;
   },
 };

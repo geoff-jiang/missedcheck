@@ -121,7 +121,7 @@ export default {
       reused.length && !gates.length
         ? `${reused.map(({ file, name }) => `${code(name)} in ${code(file)}`).join(' and ')} already ${reused.length === 1 ? 'waits' : 'wait'} for these jobs and ${reused.length === 1 ? 'runs' : 'run'} when they fail, so require ${reused.length === 1 ? 'it' : 'them'} and do not add a gate job. A skipped check counts as passed, which is why a gate has to run even when a job fails.`
         : gates.length
-        ? `Add a gate job to ${list(gates.map(({ file }) => file))}, because job names change with a matrix, or jobs skip by path or condition, and a skipped check counts as passed. The gate fails when any job it needs failed or was cancelled:\n${indent(block(gates.map(gateYaml).join('\n\n'), 'yaml'))}${filtered.length ? `\n   ${list(filtered)} only runs for some paths. A required check from a workflow that does not run stays pending and blocks every other pull request, so move the path filter into the jobs and let the workflow run on every pull request.` : ''}`
+        ? `Add a gate job to ${list(gates.map(({ file }) => file))}, because job names change with a matrix, or jobs skip by path or condition, and a skipped check counts as passed. The gate fails when any job it needs failed or was cancelled:\n${indent(block(gates.map(gateYaml).join('\n\n'), 'yaml'))}${filtered.length ? `\n   ${list(filtered)} only runs for some paths. A required check from a workflow that does not run stays pending and blocks every other pull request, so delete the filter from the trigger, let the workflow run on every pull request, and skip the jobs with an ${code('if:')} that reads the changed files from an earlier job.` : ''}`
         : 'No job uses a matrix, a skip condition or a path filter, so the check names stay the same and no gate job is needed.',
       `Write the ruleset as JSON and show it to the person. Do not apply it. It requires ${list(contexts)} on ${code(branch)}:\n${indent(block(JSON.stringify(json, null, 2), 'json'))}`,
       `The repository admin applies it in Settings → Rules → Rulesets → New ruleset → Import a ruleset, or with ${code('gh api --method POST repos/{owner}/{repo}/rulesets --input ruleset.json')}.`,
@@ -130,7 +130,7 @@ export default {
   },
 
   proof({ branch, runScript }) {
-    return `Change one test so it fails, and check that ${code(`${runScript} test`)} fails locally. Open a draft pull request into ${code(branch)}. Expected: the check is red, and ${code('gh pr view --json mergeStateStatus')} gives ${code('BLOCKED')}. Close the pull request without merging and delete the branch.`;
+    return `Change one test so it fails, and check that ${code(`${runScript} test`)} fails locally. Open a pull request into ${code(branch)}, not as a draft, because a draft is always blocked. Expected: the check is red, and ${code('gh pr view --json mergeStateStatus')} gives ${code('BLOCKED')}. Close the pull request without merging and delete the branch.`;
   },
 
   undo({ gates }) {

@@ -123,7 +123,9 @@ test('test files are only passed on when the test script can take them', (t) => 
   assert.match(quietCheck.steps(detect(repoWith(t, { ...scripts, test: 'pnpm test-unit && pnpm test-e2e' })).fill).join('\n'), /The test script is `pnpm test-unit && pnpm test-e2e`, so a file path/);
   assert.doesNotMatch(quietCheck.steps(detect(repoWith(t, scripts)).fill).join('\n'), /The test script is/);
   assert.doesNotMatch(quietCheck.steps(detect(repoWith(t, scripts)).fill)[1], /delete the `files` line/);
-  assert.match(quietCheck.steps(detect(repoWith(t, { ...scripts, test: 'turbo run test' })).fill)[1], /delete the `files` line/);
+  assert.doesNotMatch(quietCheck.steps(detect(repoWith(t, { ...scripts, test: 'turbo run test' })).fill)[1], /delete the `files` line/, 'the next step uses it');
+  const noTests = Object.fromEntries(Object.entries(scripts).filter(([name]) => name !== 'test'));
+  assert.match(quietCheck.steps(detect(repoWith(t, noTests)).fill)[1], /delete the `files` line/);
 });
 
 test('the steps name the repository\'s scripts, files and instruction file, and nothing from later work', (t) => {

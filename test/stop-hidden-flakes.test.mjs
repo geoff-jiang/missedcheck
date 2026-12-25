@@ -174,6 +174,11 @@ test('three runs that passed on a later attempt after a failure apply, for Vites
   assert.match(text, /--reporter=json --outputFile\.json=test-results\.json/);
   assert.match(text, /GITHUB_RUN_ATTEMPT/);
   assert.doesNotMatch(text, /playwright|failOnFlakyTests/i);
+  // The runner is in a package script, so the workflow does not hold the line the flags go on.
+  const script = pullRequestFixture(t, { test: 'npm test' });
+  write(script, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'vitest run' }, devDependencies: { vitest: '3' } }));
+  commitAll(script, 'Vitest in a script');
+  assert.match(playbook.steps(detect(script, flakes(3)).fill)[0], /runs `npm test`, which reaches `vitest run` in a package script/);
   const jest = pullRequestFixture(t, { test: 'npx jest' });
   assert.match(playbook.steps(detect(jest, flakes(3)).fill).join('\n'), /--json --outputFile=test-results\.json/);
 });
@@ -238,6 +243,7 @@ test('the steps ask for a Playwright setting only where Playwright retries', (t)
   assert.equal(detect(none).applies, false);
   const rerun = detect(none, flakes(3));
   assert.equal(rerun.fill.mode, 'reruns');
+  assert.match(playbook.proof(rerun.fill), /import \{ expect, test \} from '@playwright\/test'/);
   assert.match(playbook.steps(rerun.fill).join('\n'), /PLAYWRIGHT_JSON_OUTPUT_FILE/);
   assert.doesNotMatch(playbook.steps(rerun.fill).join('\n'), /failOnFlakyTests/);
 });

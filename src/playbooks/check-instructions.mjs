@@ -64,6 +64,7 @@ export default {
       long,
       runScript: `${facts.manager.missing ? 'npm' : facts.manager} run`,
       hasManifest,
+      folder: source.files.find((path) => /^\w[\w-]*\//.test(path))?.split('/')[0] ?? 'docs',
       checkScript: typeof scripts.check === 'string' ? scripts.check : undefined,
       // A mention of a file that only one file matches, so renaming that file breaks it.
       sample: references.find(({ target, dead: gone }) => target && !gone && !instructions.includes(target)),
@@ -98,17 +99,17 @@ export default {
     ];
   },
 
-  proof({ sample }) {
+  proof({ sample, hasManifest, folder }) {
     // The package script needs the repository's install, and the script itself needs none.
     const command = code('node scripts/check-instructions.mjs');
     if (!sample) {
-      return `Add a line with a backticked path that does not exist, such as ${code('`docs/not-here.md`')}, to the root instruction file and run ${command}. Expected: it fails and names that file and line. Remove the line.`;
+      return `Add a line with ${hasManifest ? `a script that does not exist, such as ${code('npm run not-a-script')}` : `a backticked path that does not exist in a folder that does, such as ${code(`\`${folder}/not-here.md\``)}`}, to the root instruction file and run ${command}. Expected: it fails and names that file and line. Remove the line.`;
     }
     const moved = `${sample.target}.moved`;
     return `Rename a file that an instruction file mentions: ${code(`git mv ${shell(sample.target)} ${shell(moved)}`)}. Run ${command}. Expected: it fails and names ${code(`${sample.file}:${sample.line}`)} and ${code(sample.text)}. Then run ${code(`git mv ${shell(moved)} ${shell(sample.target)}`)} and ${command} again. Expected: it passes.`;
   },
 
   undo() {
-    return `Revert the pull request. To remove only the check, delete ${code('scripts/check-instructions.mjs')}, its script in package.json and the step that runs it. The text that was cut is in Git history: ${code('git log -p -- AGENTS.md')}.`;
+    return `Revert the pull request. To remove only the check, delete ${code('scripts/check-instructions.mjs')}, its script in package.json, the part of the ${code('check')} script that calls it, and the step that runs it. The text that was cut is in Git history: ${code('git log -p -- AGENTS.md')}.`;
   },
 };

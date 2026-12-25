@@ -247,3 +247,17 @@ test('the doctor lists every name the env file lacks in one message, with a fix,
   assert.match(doctor.stdout, /PROBLEM: \.env has no value for: A_KEY B_KEY\s*\n  FIX: add each name to \.env/);
   assert.doesNotMatch(doctor.stdout + doctor.stderr, /hunter2secret/);
 });
+
+test('Yarn 1 and later versions get their own install command, and the script is made executable', (t) => {
+  const steps = (lock) => {
+    const repo = fixture(t);
+    git(repo, 'rm', '-q', 'package-lock.json');
+    write(repo, 'package.json', JSON.stringify({ name: 'app', private: true, dependencies: { pg: '8' } }));
+    write(repo, 'yarn.lock', lock);
+    commitAll(repo, 'Yarn');
+    return oneCommandSetup.steps(oneCommandSetup.detect(readFacts(repo)).fill)[1];
+  };
+  assert.match(steps('# yarn lockfile v1\n'), /`yarn install --frozen-lockfile`/);
+  assert.match(steps('__metadata:\n  version: 8\n'), /`yarn install --immutable`.*/);
+  assert.match(steps('# yarn lockfile v1\n'), /git add --chmod=\+x scripts\/setup/);
+});

@@ -249,11 +249,12 @@ test('without a check script or a package.json the steps and the proof still nam
   commitAll(repo, 'Dead');
   const { fill } = detect(repo);
   assert.match(checkInstructions.steps(fill).at(-1), /Add `"check:instructions": "node scripts\/check-instructions.mjs"` to `scripts` in package.json\. This repository has no `check` script, so also add a step that runs `npm run check:instructions` to a pull request job\./);
-  assert.match(checkInstructions.proof(fill), /^Add a line with a backticked path that does not exist, such as .*run `node scripts\/check-instructions\.mjs`/);
+  assert.match(checkInstructions.proof(fill), /^Add a line with a script that does not exist, such as `npm run not-a-script`.*run `node scripts\/check-instructions\.mjs`/);
   git(repo, 'rm', '-q', 'package.json', 'package-lock.json');
   commitAll(repo, 'No package.json');
   const bare = detect(repo).fill;
   assert.match(checkInstructions.steps(bare).at(-1), /Run it in the repository's own check command/);
+  assert.match(checkInstructions.proof(bare), /in a folder that does, such as `` `\w+\/not-here\.md` ``/);
   assert.match(checkInstructions.proof(bare), /run `node scripts\/check-instructions\.mjs`/);
 });
 
