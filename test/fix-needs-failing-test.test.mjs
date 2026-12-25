@@ -55,13 +55,13 @@ test('pull requests that touch only docs, CI, styles or dependencies are left ou
   assert.equal(detect(repo, [touching('README.md', 'src/a.ts'), touching('src/a.test.ts'), ...fixes(3, 5)]).why[0].slice(0, 13), '4 of the last');
 });
 
-test('a test file is *.test.*, *.spec.*, __tests__/ or e2e/ anywhere', (t) => {
+test('a test file is *.test.*, *.spec.*, *.test-d.*, or in __tests__/, e2e/, test/ or tests/', (t) => {
   const repo = fixture(t);
   const withTest = (path) => pr('fix: x', [source, { path, additions: 5, deletions: 0 }]);
-  for (const path of ['a.test.ts', 'pkg/a.spec.js', 'pkg/__tests__/a.js', 'e2e/login.ts', 'apps/web/e2e/a/b.ts', 'src/a.test.snap.ts']) {
+  for (const path of ['a.test.ts', 'pkg/a.spec.js', 'pkg/__tests__/a.js', 'e2e/login.ts', 'apps/web/e2e/a/b.ts', 'src/a.test.snap.ts', 'sdk/tests/types.test-d.ts', 'test/a.js', 'tests/sandbox/ldap.yml']) {
     assert.match(detect(repo, [withTest(path), ...fixes(0, 7)]).because ?? '', /^(?:0 of 8|only)/, path);
   }
-  for (const path of ['test/a.js', 'src/contest.ts', 'src/attest.js', 'src/a.tests.ts', 'src/latest.spec']) {
+  for (const path of ['src/contest.ts', 'src/attest.js', 'src/a.tests.ts', 'src/latest.spec']) {
     assert.match(detect(repo, [withTest(path), ...fixes(2, 5)]).why?.[0] ?? '', /^3 of the last 8/, path);
   }
 });
