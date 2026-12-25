@@ -94,9 +94,19 @@ test('workspace packages have their own scripts, and a filter finds the package 
   write(repo, 'apps/api/package.json', JSON.stringify({ name: 'api', scripts: { serve: 'x' } }));
   assert.deepEqual(dead(repo, [
     '`pnpm --filter @acme/web run dev`, `pnpm -F=./apps/web run build`, `yarn workspace api run serve`, `pnpm run serve`.',
-    '`pnpm --filter @acme/web run serve`, `yarn workspace api run dev`, `pnpm run nowhere`.',
+    '`pnpm --filter @acme/web run serve`, `yarn workspace api run dev`, `pnpm run nowhere`, `pnpm run lint`.',
     '`pnpm --filter "@acme/*" run nowhere`, `pnpm --filter web... run nowhere`, `pnpm --filter other run nowhere`, `pnpm --filter @acme/web dev`.',
-  ].join('\n')), ['AGENTS.md:2 pnpm --filter @acme/web run serve', 'AGENTS.md:2 yarn workspace api run dev', 'AGENTS.md:2 pnpm run nowhere']);
+  ].join('\n')), ['AGENTS.md:2 pnpm --filter @acme/web run serve', 'AGENTS.md:2 yarn workspace api run dev', 'AGENTS.md:2 pnpm run lint']);
+});
+
+test('a program with another name than its package is not called dead before an install, and is looked up after one', (t) => {
+  const repo = fixture(t);
+  manifest(repo, { test: 'x' }, { devDependencies: { typescript: '5', '@playwright/test': '1' } });
+  const text = 'Run `pnpm run tsc`, `pnpm run playwright test` and `pnpm run gone`.';
+  assert.deepEqual(dead(repo, text), []);
+  write(repo, 'node_modules/.bin/tsc', '');
+  write(repo, 'node_modules/.bin/playwright', '');
+  assert.deepEqual(dead(repo, text), ['AGENTS.md:1 pnpm run gone']);
 });
 
 test('without a package.json the paths are checked and the scripts are not', (t) => {

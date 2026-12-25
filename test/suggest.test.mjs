@@ -228,3 +228,15 @@ test('a job that runs only when a pull request closes, or only into another bran
     assert.equal(detect(pullRequestFixture(t, { test: 'npm test' }, { on: { pull_request: on } })).applies, true, JSON.stringify(on));
   }
 });
+
+test('a gate in front of a workflow that is called covers the jobs in it', (t) => {
+  const repo = pullRequestFixture(t);
+  writeWorkflow(repo, 'reusable.yml', pullRequestJobs({ test: 'npm test' }, { on: 'workflow_call', test: { strategy: { matrix: { node: [20, 22] } } } }));
+  const ci = { on: 'pull_request', jobs: { ci: { uses: './.github/workflows/reusable.yml' } } };
+  writeWorkflow(repo, 'ci.yml', ci);
+  commitAll(repo, 'Call the tests');
+  const [gate] = detect(repo).fill.gates;
+  writeWorkflow(repo, 'ci.yml', { ...ci, jobs: { ...ci.jobs, [gate.id]: { if: 'always()', needs: gate.needs, 'runs-on': 'ubuntu-latest', steps: [{ run: 'exit 1' }] } } });
+  commitAll(repo, 'Add the gate');
+  assert.equal(detect(repo, { required: { rules: [gate.id] } }).applies, false);
+});

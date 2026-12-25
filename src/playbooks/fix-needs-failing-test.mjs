@@ -17,7 +17,7 @@ const notCode = [
   /(?:^|\/)(?:package\.json|\.npmrc|\.nvmrc|\.node-version|pnpm-workspace\.yaml|\.yarnrc(?:\.ya?ml)?|renovate\.json5?|requirements[^/]*\.txt|Gemfile|go\.(?:mod|sum)|Cargo\.toml|pyproject\.toml)$/,
 ];
 // Text that shows a pull request job already asks fixes for a test: the shipped checker, or a name that says so.
-const alreadyChecked = /regression[-_ ]check|(?:require|enforce|need)s?[-_ ](?:a[-_ ])?tests?[-_ ](?:for|with)[-_ ](?:bug[-_ ]?)?fix|(?:fail|red)s?[-_ ]without[-_ ](?:the[-_ ])?fix|\bgit\s+diff\b[^\n]*(?:\.test\b|\.spec\b|\((?:test\|spec|spec\|test)\)|__tests__)/i;
+const alreadyChecked = /^regression-check$|regression-check\.mjs|(?:require|enforce|need)s?[-_ ](?:a[-_ ])?tests?[-_ ](?:for|with)[-_ ](?:bug[-_ ]?)?fix|(?:fail|red)s?[-_ ]without[-_ ](?:the[-_ ])?fix|\bgit\s+diff\b[^\n]*(?:\.test\b|\.spec\b|\((?:test\|spec|spec\|test)\)|__tests__)/i;
 const installing = /\b(?:npm (?:ci|install)|(?:pnpm|yarn|bun) install)\b|^yarn$/;
 const checkerFile = 'regression-check.mjs';
 const workflowFile = '.github/workflows/regression-check.yml';

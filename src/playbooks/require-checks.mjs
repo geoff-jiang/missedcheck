@@ -17,7 +17,7 @@ function requiredJobs(jobs, names) {
   const add = (job) => {
     if (required.has(job)) return;
     required.add(job);
-    if (reportsFailures.test(job.condition)) for (const need of job.needs) jobs.filter(({ file, id }) => file === job.file && id === need).forEach(add);
+    if (reportsFailures.test(job.condition)) for (const need of job.needs) jobs.filter(({ file, id, top }) => file === job.file && (id === need || top === need)).forEach(add);
   };
   jobs.filter((job) => names.some((name) => matchesCheck(job, name))).forEach(add);
   return required;
