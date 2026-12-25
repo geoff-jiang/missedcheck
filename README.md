@@ -91,6 +91,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `smaller-prs` | 30% or more of the recent merged pull requests change more than 400 lines, and nothing limits the size |
 | `dependency-wait` | The package manager or Renovate takes in a version published minutes ago |
 | `check-before-finishing` | Agent settings are committed, and no Stop hook runs a test, lint or type command |
+| `boundaries` | Workspaces import each other by file path, or an Electron renderer can import main-process code, and no tool checks it |
 
 ## Commands
 
