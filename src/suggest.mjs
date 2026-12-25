@@ -1,5 +1,5 @@
 import { readFacts } from './facts.mjs';
-import { plain } from './markdown.mjs';
+import { npxNote, plain } from './markdown.mjs';
 import { playbooks } from './playbooks/index.mjs';
 
 export const notBuilt = 'not built yet';
@@ -57,9 +57,9 @@ export function suggestOnly(directory, name, { ref, github } = {}) {
 export function formatOnly({ revision, name, title, status, reason, why, waitingFor, steps, proof, undo, cost }) {
   const head = `# ${title}\n\nRevision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.\n\n`;
   const wait = waitingFor?.length ? `Do ${waitingFor.map((other) => `\`${other}\``).join(', ')} first.\n\n` : '';
-  if (status === 'applies') return `${head}${wait}${suggestionSections({ why, steps, proof, undo, cost })}\n`;
+  if (status === 'applies') return `${head}${wait}${suggestionSections({ why, steps, proof, undo, cost })}\n\n${npxNote}\n`;
   const verdict = `${status === 'unknown' ? 'This could not be decided' : 'This does not apply'}: ${reason}`;
-  return steps ? `${head}${suggestionSections({ why: [`${verdict}. The steps are here in case you or the team decide otherwise.`], steps, proof, undo, cost })}\n` : `${head}${verdict}.\n`;
+  return steps ? `${head}${suggestionSections({ why: [`${verdict}. The steps are here in case you or the team decide otherwise.`], steps, proof, undo, cost })}\n\n${npxNote}\n` : `${head}${verdict}.\n`;
 }
 
 const numbered = (steps) => steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
@@ -106,6 +106,8 @@ ${rest.length ? `${reasons(rest)}\n\n` : ''}${notes.join('\n\n')}${notes.length 
 Revision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.
 
 ${suggestionSections(suggestion)}
+
+${npxNote}
 ${notes.length ? `\n${notes.join('\n\n')}\n` : ''}`;
 }
 

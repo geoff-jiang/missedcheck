@@ -202,7 +202,7 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
   assert.equal(JSON.parse(cliWith(repo, env, 'suggest', '--json').stdout).results.length, 1);
 
   assert.match(cli(pullRequestFixture(t), 'suggest', '--all', '--json').stdout, /no origin remote/);
-  assert.notEqual(cli(repo, 'audit', '--all').status, 0);
+  assert.notEqual(cli(repo, 'status', '--all').status, 0);
 });
 
 test('checks that run on pull_request_target are unknown, and a bot on that event is not a check', (t) => {

@@ -135,7 +135,8 @@ const notOffered = 'Upgrade to GitHub Pro or make this repository public to enab
 // required: { classic: ['name'], rules: ['name'] }, or 'refused', or 'not offered' (private repository, free plan).
 // pullRequests: [{ number, mergedAt, author, files: [{ path, additions, deletions }], filesTotal, createdAt, reviewNodes: [{ state, submittedAt, author }], ... }]
 // issues: [{ playbook, key, state: 'open' | 'closed', reason: 'completed' | 'not_planned' }], the ones Teralyst opened. artifacts: [{ name, expired, size_in_bytes, expires_at }].
-export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], issues = [], artifacts = [] } = {}) {
+// rulesets: [{ id, name }], and label: whether the `teralyst` label exists.
+export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], issues = [], artifacts = [], rulesets = [], label = false } = {}) {
   const requests = [];
   const node = (pr) => ({
     title: 'A change', body: '', updatedAt: pr.mergedAt, ...pr,
@@ -160,6 +161,11 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [], 
       }
       if (path.startsWith('repos/acme/widgets/actions/artifacts?name=')) return { artifacts: artifacts.filter(({ name }) => name === decodeURIComponent(/name=([^&]*)/.exec(path)[1])) };
       if (required === 'refused') throw denied('Resource not accessible (HTTP 403)');
+      if (path === 'repos/acme/widgets/rulesets') return rulesets;
+      if (path === 'repos/acme/widgets/labels/teralyst') {
+        if (label) return { name: 'teralyst' };
+        throw denied('Not Found (HTTP 404)');
+      }
       if (path === `repos/acme/widgets/branches/${branch}`) return { name: branch, protection: { enabled: Boolean(required.classic), required_status_checks: { contexts: required.classic ?? [] } } };
       if (required === 'not offered') throw denied(notOffered);
       if (path === `repos/acme/widgets/rules/branches/${branch}`) {

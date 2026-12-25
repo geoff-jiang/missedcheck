@@ -50,6 +50,8 @@ export function parseRules(text) {
     fail(`it is not valid JSON (${error.message})`);
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('it must hold one JSON object');
+  const older = Object.keys(data).filter((key) => ['level', 'oldProblems', 'comments', 'reviewedAt'].includes(key));
+  if (older.length) fail(`${older.map((key) => `"${key}"`).join(', ')} ${older.length === 1 ? 'was a setting' : 'were settings'} of an older Teralyst and ${older.length === 1 ? 'is' : 'are'} not used any more. Delete ${older.length === 1 ? 'it' : 'them'}, and list the areas of this version: areas, sizeLimit, oneWayDoors, adopted. \`teralyst start\` says how`);
   const unknown = Object.keys(data).find((key) => !['areas', 'sizeLimit', 'oneWayDoors', 'adopted'].includes(key));
   if (unknown) fail(`"${unknown}" is not read. Known: areas, sizeLimit, oneWayDoors, adopted`);
 

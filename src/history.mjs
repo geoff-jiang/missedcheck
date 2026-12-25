@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { git, instructionFile, openRevision, packageManagerOf, readPackage } from './audit.mjs';
-import { availableCommands } from './hook.mjs';
+import { availableCommands, command } from './hook.mjs';
 
 const limits = { commits: 2000, fixes: 80, files: 15, rules: 60, comments: 200, length: 400 };
 const isFix = (subject) => /\b(?:hot|bug)?fix(?:es|ed)?\b/i.test(subject);
@@ -168,5 +168,9 @@ ${history.mostFixed.length ? history.mostFixed.map(([path, count]) => `- \`${pat
 ${quoted(reverts.slice(0, limits.fixes), ({ hash, subject }) => `${hash} ${shorten(subject)}`)}
 ## Fix commits (${some(fixes, limits.fixes)})
 
-${quoted(fixes.slice(0, limits.fixes), ({ hash, subject }) => `${hash} ${shorten(subject)}`)}`;
+${quoted(fixes.slice(0, limits.fixes), ({ hash, subject }) => `${hash} ${shorten(subject)}`)}
+## When a correction repeats
+
+If 3 or more human review comments, from 2 or more pull requests, ask for the same thing and a lint rule could decide it, run \`${command} suggest --only ban-pattern\` for the steps to turn it into a rule. Read the linked comments first: if they are not one rule, decline.
+`;
 }

@@ -162,7 +162,7 @@ export function createHookPatch(directory, { ref = 'HEAD', finish = [], edit, ke
   if (!finish.length || [...finish, edit ?? 'none'].some((command) => !command.trim())) {
     const suggestion = hookCommandLine(recommendHooks(source, readPackage(source)));
     throw new NeedsChoice(suggestion
-      ? `Choose what must pass before the agent can finish. Recommended for this repository:\n\n  ${suggestion}\n\nRun "audit" to see why, and the alternatives.`
+      ? `Choose what must pass before the agent can finish. Recommended for this repository:\n\n  ${suggestion}`
       : 'Choose what must pass before the agent can finish with --finish <command>. No verify, lint, or test command was found to recommend.');
   }
 

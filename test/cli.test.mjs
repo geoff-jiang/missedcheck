@@ -4,23 +4,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseDocument } from 'yaml';
+import { audit } from '../src/audit.mjs';
 import { cli, fixture, git, run, testWorkflow, workflow, write } from './helpers.mjs';
 
-test('the audit is repeatable and the patch makes the local PR test detect a regression', (t) => {
+test('the report is repeatable and the patch makes the local PR test detect a regression', (t) => {
   const repo = fixture(t);
   const base = git(repo, 'rev-parse', 'HEAD');
-  const audit = cli(repo, 'audit', '--json');
-  assert.equal(audit.status, 0, audit.stderr);
-  assert.equal(audit.stdout, cli(repo, 'audit', '--json').stdout);
-  const report = JSON.parse(audit.stdout);
+  const report = audit(repo);
+  assert.deepEqual(audit(repo), report);
   assert.equal(report.revision, base);
-  assert.deepEqual(report.instructions, ['AGENTS.md']);
-  assert.equal(report.package.path, 'package.json');
   assert.deepEqual(report.patchCandidates, [workflow]);
   assert.equal(report.workflows.find(({ path }) => path === workflow).status, 'candidate');
   assert.deepEqual(report.workflows.find(({ path }) => path.endsWith('/size.yml')).events, ['pull_request']);
-
-  assert.match(cli(repo, 'audit').stdout, /not on pull requests from forks/);
 
   const patch = cli(repo, 'patch');
   assert.equal(patch.status, 0, patch.stderr);
@@ -34,7 +29,7 @@ test('the audit is repeatable and the patch makes the local PR test detect a reg
   git(repo, 'add', workflow);
   git(repo, 'commit', '-qm', 'Exercise the patched workflow');
 
-  const updated = JSON.parse(cli(repo, 'audit', '--json').stdout);
+  const updated = audit(repo);
   assert.equal(updated.workflows.find(({ path }) => path === workflow).status, 'present');
   assert.deepEqual(updated.patchCandidates, []);
   assert.equal(cli(repo, 'patch').stdout, '');
@@ -55,23 +50,18 @@ test('the audit is repeatable and the patch makes the local PR test detect a reg
   assert.equal(green.status, 0, green.stdout + green.stderr);
 });
 
-test('multiple candidate workflows need an explicit choice and advice contains no source excerpts', (t) => {
+test('multiple candidate workflows need an explicit choice, and the message names them', (t) => {
   const repo = fixture(t);
   const other = '.github/workflows/other.yml';
   write(repo, other, testWorkflow);
-  write(repo, 'CLAUDE.md', '# Instructions\n\nAvoid sharing PRIVATE-FIXTURE-VALUE.\n');
   git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'Add another check and instructions');
+  git(repo, 'commit', '-qm', 'Add another check');
 
   const patch = cli(repo, 'patch');
   assert.equal(patch.status, 2);
   assert.equal(patch.stdout, '');
   assert.match(patch.stderr, /--workflow/);
-  const advice = cli(repo, 'advice');
-  assert.equal(advice.status, 0, advice.stderr);
-  assert.match(advice.stdout, /CLAUDE\.md/);
-  assert.match(advice.stdout, /Which workflow/);
-  assert.doesNotMatch(advice.stdout, /PRIVATE-FIXTURE-VALUE/);
+  assert.match(patch.stderr, /\.github\/workflows\/other\.yml/);
   const chosen = cli(repo, 'patch', '--workflow', other);
   assert.equal(chosen.status, 0, chosen.stderr);
   assert.match(chosen.stdout, /^\+\+\+ b\/\.github\/workflows\/other\.yml$/m);
@@ -83,15 +73,12 @@ test('a test script no workflow runs needs an explicit choice, and the choice yi
   const manifest = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
   manifest.scripts['test:integration'] = 'node integration.mjs';
   write(repo, 'package.json', JSON.stringify(manifest));
-  write(repo, 'AGENTS.md', 'Run `npm run verify` first.\n');
   git(repo, 'commit', '-qam', 'Add an integration script');
 
-  const report = JSON.parse(cli(repo, 'audit', '--json').stdout);
-  assert.equal(report.workflows.find(({ path }) => path === workflow).status, 'unclear');
-  const questions = report.questions.map(({ question }) => question).join('\n');
-  assert.match(questions, /test:integration/);
-  assert.match(questions, /does not define: verify/);
-  assert.equal(cli(repo, 'patch').status, 2);
+  assert.equal(audit(repo).workflows.find(({ path }) => path === workflow).status, 'unclear');
+  const undecided = cli(repo, 'patch');
+  assert.equal(undecided.status, 2);
+  assert.match(undecided.stderr, /test:integration/);
   assert.match(cli(repo, 'patch', '--workflow', workflow).stdout, /^\+  pull_request:/m);
 });
 
@@ -106,7 +93,7 @@ test('a workflow path with a space still yields a patch Git accepts', (t) => {
 
 test('errors exit 1 and never print a patch', (t) => {
   const repo = fixture(t);
-  for (const args of [['patch', '--ref', '--output=x'], ['patch', '--workflow', 'missing.yml'], ['nonsense'], ['audit', tmpdir()]]) {
+  for (const args of [['patch', '--ref', '--output=x'], ['patch', '--workflow', 'missing.yml'], ['nonsense'], ['patch', tmpdir()]]) {
     const result = cli(repo, ...args);
     assert.equal(result.status, 1, args.join(' '));
     assert.equal(result.stdout, '');
@@ -120,10 +107,10 @@ test('a side workflow is not called the gap when a release workflow tests every 
   write(repo, workflow, testWorkflow.replace('push:', 'push:\n    branches: [main]').replace('npm test', 'npm run test:coverage'));
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'Test coverage');
-  assert.equal(JSON.parse(cli(repo, 'audit', '--json').stdout).workflows[0].status, 'candidate');
+  assert.equal(audit(repo).workflows[0].status, 'candidate');
 
   write(repo, '.github/workflows/main.yml', testWorkflow.replace('jobs:', 'permissions: write-all\njobs:').replace('- run: npm test', '- run: npm test\n      - run: npm publish'));
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'Add release');
-  assert.match(cli(repo, 'audit').stdout, /tests already run on every push in \.github\/workflows\/main\.yml/);
+  assert.match(audit(repo).workflows.find(({ path }) => path === workflow).reasons.join('\n'), /tests already run on every push in \.github\/workflows\/main\.yml/);
 });

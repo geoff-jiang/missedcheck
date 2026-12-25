@@ -65,8 +65,8 @@ export function testWorkflow(source, manifest, before = [], run = ['test']) {
   const setup = {
     npm: locked ? `${node}          cache: npm\n      - run: npm ci\n` : node,
     pnpm: `      - uses: pnpm/action-setup@v6\n${node}          cache: pnpm\n      - run: pnpm install --frozen-lockfile\n`,
-    // Corepack supplies the declared Yarn version, and must run after Node is installed.
-    yarn: berry ? `${node}      - run: corepack enable\n      - run: yarn install --immutable\n`
+    // Corepack supplies the declared Yarn version, and must run after Node is installed. Node 25 and later do not include it.
+    yarn: berry ? `${node}      - run: npm install --global corepack && corepack enable\n      - run: yarn install --immutable\n`
       : `${node}          cache: yarn\n      - run: yarn install --frozen-lockfile\n`,
     bun: `      - uses: oven-sh/setup-bun@v2\n${node}      - run: bun install --frozen-lockfile\n`,
   }[manager];

@@ -210,7 +210,7 @@ test('--open, --workflow and --pin are refused where they make no sense', (t) =>
   assert.match(refused('suggest', '--pin', 'a'.repeat(40)).stderr, /--pin only applies to suggest --workflow/);
   assert.match(refused('suggest', '--workflow', '--pin', 'abc').stderr, /--pin takes a full 40-character commit sha/);
   assert.equal(refused('suggest', '--workflow', '--pin', 'abc').status, 2);
-  assert.match(refused('audit', '--open').stderr, /--open only applies to suggest/);
+  assert.match(refused('status', '--open').stderr, /--open only applies to suggest/);
   assert.match(refused('hook', '--workflow', 'x').stderr, /--workflow only applies to patch, suggest and check/);
   assert.match(refused('patch', '--workflow').stderr, /--workflow <value>' argument missing/);
 });
