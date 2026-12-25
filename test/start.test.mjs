@@ -111,6 +111,8 @@ test('the numbers of a folder include the folders inside it', (t) => {
   const text = section(guide(repo), 'Choose one area');
   assert.match(text, /- `src`: 2 merged changes, 1 of 1 fix reworked within 14 days, 5 lines, /);
   assert.doesNotMatch(text, /- `src\/api`/);
+  squash(repo, 'Revert "Fix the route" (#3)', { 'src/api/route.ts': 'a\nb\n' }, 25);
+  assert.match(section(guide(repo), 'Choose one area'), /3 merged changes, 2 of 2 fixes and reverts reworked within 14 days/, 'the part is never larger than the whole');
 });
 
 test('a repository with areas skips them, keeps what it has, and says which per-area playbooks are in place', (t) => {

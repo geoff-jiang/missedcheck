@@ -50,7 +50,7 @@ function readCandidates(facts, options, rules) {
   const list = areaStats(facts, { ...options, paths: outer }).areas
     .map((area) => ({ ...area, tests: files.some((file) => inside(file, area.path) && testPath.test(file)) }));
   // Busy, with tests of its own, and few of its fixes reworked. Without tests of its own it is still named, with that said.
-  const calm = ({ reworked, fixes }) => reworked * 4 <= fixes;
+  const calm = ({ reworked, fixes, reverts }) => reworked * 4 <= fixes + reverts;
   const recommended = list.find((area) => area.tests && calm(area)) ?? list.find((area) => area.tests) ?? list.find(calm) ?? list[0];
   return { list, recommended, doors, changed: paths.length > 0, stopped: stats.stopped };
 }
@@ -116,9 +116,10 @@ function basicsSection({ basics }) {
 }
 
 // A pull request counts as a fix by its title. "No fixes" would be wrong when the branches it merged hold some.
-function fixesOf({ fixes, reworked, fixesInside }, within = '') {
+function fixesOf({ fixes, reverts, reworked, fixesInside }, within = '') {
   const inside = fixesInside ? `${count(fixesInside, 'fix commit')} inside merged branches` : '';
-  if (fixes) return `${reworked} of ${count(fixes, 'fix', 'fixes')} reworked${within}${inside ? `, and ${inside}` : ''}`;
+  // A revert can be rework too, so it is part of the whole.
+  if (fixes + reverts) return `${reworked} of ${reverts ? count(fixes + reverts, 'fix or revert', 'fixes and reverts') : count(fixes, 'fix', 'fixes')} reworked${within}${inside ? `, and ${inside}` : ''}`;
   return inside ? `none titled a fix, but ${inside}` : 'no fixes';
 }
 
