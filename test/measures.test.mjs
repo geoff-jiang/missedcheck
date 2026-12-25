@@ -269,7 +269,7 @@ test('adopted playbooks are checked again after 30 days, and shown as CI-proven 
   const repo = pullRequestFixture(t, { test: 'npm test', lint: 'npm run lint' });
   // A playbook whose check cannot decide, whatever the repository holds.
   const detect = banPattern.detect;
-  banPattern.detect = () => ({ unknown: 'not built yet' });
+  banPattern.detect = () => ({ unknown: 'it cannot be decided' });
   t.after(() => { banPattern.detect = detect; });
   const entry = (playbook, provenBy) => ({ playbook, area: 'src', provenBy });
   squash(repo, 'Adopt (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [entry('require-checks', ciRun), entry('ban-pattern', 'we watched it fail')] }) }, 40);
@@ -281,7 +281,7 @@ test('adopted playbooks are checked again after 30 days, and shown as CI-proven 
   });
   assert.equal(status(fakeGitHub()) ['require-checks'], 'applies-again ci');
   const [facts, options] = open(repo, fakeGitHub());
-  assert.equal(stillInPlace(facts, options).entries.find(({ playbook }) => playbook === 'ban-pattern').reason, 'not built yet');
+  assert.equal(stillInPlace(facts, options).entries.find(({ playbook }) => playbook === 'ban-pattern').reason, 'it cannot be decided');
   assert.equal(Math.round((base - stillInPlace(facts, options).entries[0].addedAt) / 864e5), 40);
 });
 

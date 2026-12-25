@@ -5,13 +5,13 @@ import { areaStats, currentRules, docsFile, folders, laneMap } from './measures.
 import { doorPaths } from './playbooks/guard-one-way-doors.mjs';
 import { playbooks } from './playbooks/index.mjs';
 import { perArea } from './status.mjs';
-import { choose, notBuilt } from './suggest.mjs';
+import { choose } from './suggest.mjs';
 import { isTestScript, neverPasses } from './workflow.mjs';
 
 // `teralyst start`: a guide for the developer's own coding agent, made from what this repository shows. It only reads.
 //   readStart(directory, { ref, github, now }) -> data for the guide: the map, the basics, the candidate areas, and what every playbook's check said
 //   formatStart(start)                         -> the guide, with everything from the repository and GitHub escaped
-// Playbooks come from src/playbooks/index.mjs and their own detect(), so a playbook that is built later shows up here without a change. One that says "not built yet" is left out.
+// Playbooks come from src/playbooks/index.mjs and their own detect(), so a playbook that is added later shows up here without a change.
 
 const testPath = /(?:^|\/)(?:__tests__|tests?|test-d|e2e|specs?)\/|[._-](?:test|spec)\.[^/]+$/;
 const inside = (path, base) => path === base || path.startsWith(`${base}/`);
@@ -69,7 +69,7 @@ export function readStart(directory, { ref = 'HEAD', github, now } = {}) {
     playbooks: {
       offer: results.filter(({ status, waitingFor }) => status === 'applies' && !waitingFor.length),
       waiting: results.filter(({ status, waitingFor }) => status === 'applies' && waitingFor.length),
-      undecided: results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt),
+      undecided: results.filter(({ status }) => status === 'unknown'),
     },
     alone: pullRequests.missing ? undefined : new Set(pullRequests.map(({ author }) => author)).size === 1,
     instructions: ['AGENTS.md', 'CLAUDE.md'].find((path) => facts.source.files.includes(path)) ?? 'AGENTS.md',
