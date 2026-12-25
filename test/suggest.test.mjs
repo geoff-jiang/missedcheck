@@ -8,8 +8,6 @@ import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, p
 
 const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github: fakeGitHub(options) }));
 const checks = { test: 'npm test', lint: 'npm run lint' };
-// Playbooks that are still placeholders take no facts.
-const unbuilt = playbooks.filter(({ detect }) => !detect.length).length;
 
 test('the nine playbooks are listed in order, each with the same shape', () => {
   assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'fix-needs-failing-test', 'quiet-check', 'one-command-setup', 'show-your-work', 'safe-migrations']);
@@ -17,7 +15,6 @@ test('the nine playbooks are listed in order, each with the same shape', () => {
     assert.deepEqual(Object.keys(playbook).sort(), ['after', 'cost', 'detect', 'name', 'proof', 'steps', 'title', 'undo']);
     for (const name of playbook.after) assert.ok(playbooks.some((other) => other.name === name), `${playbook.name} waits for ${name}`);
   }
-  assert.deepEqual(playbooks.filter(({ detect }) => !detect.length).map((playbook) => playbook.detect()), Array(unbuilt).fill({ unknown: 'not built yet' }));
 });
 
 test('without a pull request job that checks anything, require-checks does not apply', (t) => {
@@ -161,9 +158,11 @@ test('suggest prints the first suggestion and says plainly when there is none', 
   const text = formatSuggestion(suggest(repo, { github }));
   assert.match(text, /^# Require the checks\n/);
   assert.match(text, /## Steps for your coding agent\n\n1\. List the pull request jobs/);
-  const none = formatSuggestion(suggest(repo, { github: fakeGitHub({ required: { classic: ['test'] } }) }));
-  assert.match(none, new RegExp(`^Revision \\w{7}\\. Nothing to suggest right now\\.\\n\\n- \`require-checks\` does not apply: \`main\` already requires every pull request job that runs tests, types or lint\\n[\\s\\S]*\\n${unbuilt} more playbooks are not built yet\\.\\n$`));
-  const unread = formatSuggestion(suggest(repo, { github: fakeGitHub({ required: 'refused' }) }));
+  // Only this playbook, so the text does not depend on what the others find.
+  const only = (options) => formatSuggestion(choose(readFacts(repo, { github: fakeGitHub(options) }), [requireChecks], false));
+  const none = only({ required: { classic: ['test'] } });
+  assert.match(none, /^Revision \w{7}\. Nothing to suggest right now\.\n\n- `require-checks` does not apply: `main` already requires every pull request job that runs tests, types or lint\n\n$/);
+  const unread = only({ required: 'refused' });
   assert.match(unread, /Nothing to suggest right now\.\n\nCould not be decided, because a fact could not be read:\n- `require-checks` could not be decided: the required checks could not be read/);
 });
 
@@ -194,12 +193,11 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
 
   const all = cliWith(repo, env, 'suggest', '--all');
   assert.match(all.stdout, /^- `require-checks`: applies\./m);
-  assert.equal(all.stdout.match(/unknown\. not built yet/g).length, unbuilt);
+  assert.equal(all.stdout.match(/^- `/gm).length, playbooks.length);
 
   const data = JSON.parse(cliWith(repo, env, 'suggest', '--all', '--json').stdout);
   assert.equal(data.suggestion.name, 'require-checks');
-  assert.equal(data.results[0].status, 'applies');
-  assert.equal(data.results.filter(({ reason }) => reason === 'not built yet').length, unbuilt);
+  assert.deepEqual(data.results.map(({ name }) => name), playbooks.map(({ name }) => name));
   assert.deepEqual(data.suggestion.steps.length, 6);
   assert.equal(JSON.parse(cliWith(repo, env, 'suggest', '--json').stdout).results.length, 1);
 
