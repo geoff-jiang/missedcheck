@@ -130,7 +130,7 @@ export default {
     for (const { body } of screens) for (const url of new Set(proofLinks(body))) shared.set(url, (shared.get(url) ?? 0) + 1);
     const shows = ({ body }) => hasProofName(body) || proofLinks(body).some((url) => shared.get(url) < sharedByTemplate);
     const without = screens.filter((pr) => !shows(pr));
-    if (percent(without.length, screens.length) < 50) return { applies: false, because: `${screens.length - without.length} of the last ${screens.length} merged pull requests that change a screen show an image or video, which is more than half` };
+    if (without.length * 2 < screens.length) return { applies: false, because: `${screens.length - without.length} of the last ${screens.length} merged pull requests that change a screen show an image or video, which is more than half` };
 
     const { workflows, packages } = facts;
     if (firstMissing(workflows, packages)) return { unknown: firstMissing(workflows, packages) };
@@ -154,7 +154,7 @@ export default {
     const playwright = readConfig(facts, top.pkg);
     const testJob = workflows.filter(({ onPullRequest }) => onPullRequest).flatMap(({ path, jobs }) => jobs.filter(({ runs }) => runs.includes('tests')).map(({ id }) => ({ file: path, id }))).at(0);
     const fill = {
-      kind, areas, proof: `teralyst-proof-${slug(top.dir)}`, packageDir: top.pkg, playwright, scripts: scriptsFor(facts, pkg, run), areaDir: top.dir, testJob,
+      manager: facts.manager.missing ? 'npm' : facts.manager, kind, areas, proof: `teralyst-proof-${slug(top.dir)}`, packageDir: top.pkg, playwright, scripts: scriptsFor(facts, pkg, run), areaDir: top.dir, testJob,
       main: pkg.manifest.main, bin: typeof pkg.manifest.bin === 'string' ? pkg.manifest.bin : Object.values(pkg.manifest.bin ?? {})[0],
       detox: names(pkg.manifest).includes('detox'), hasMaestro: facts.source.files.some((path) => /(?:^|\/)\.?maestro\//.test(path)),
       actions: { checkout: pin(facts, 'actions/checkout', 'v7'), upload: pin(facts, 'actions/upload-artifact', 'v7'), download: pin(facts, 'actions/download-artifact', 'v8') },
@@ -171,7 +171,7 @@ export default {
     };
   },
 
-  steps({ kind, areas, areaDir, proof, playwright, scripts, testJob, main, bin, detox, hasMaestro, actions, packageDir }) {
+  steps({ manager, kind, areas, areaDir, proof, playwright, scripts, testJob, main, bin, detox, hasMaestro, actions, packageDir }) {
     const script = '.github/scripts/proof-check.mjs';
     const required = { web: '.png,.zip', electron: '.png,.zip', cli: '.txt', mobile: '.png' }[kind];
     const unit = { web: 'a screenshot and a trace', electron: 'a screenshot and a trace', cli: 'a saved command and its output', mobile: 'a screenshot' }[kind];
@@ -182,8 +182,9 @@ export default {
     const saved = `Save everything in ${code(`${proof}/<side>/`)}, with ${code('before')} and ${code('after')} as the sides, and take the side from an environment variable such as ${code('PROOF_SIDE')}.`;
     const login = playwright.setup?.length ? `Reuse the login setup in ${playwright.setup.map(where).join(', ')}${playwright.storageState ? ' (the config stores the login with storageState)' : ''}; do not log in by hand.`
       : playwright.storageState ? 'The config stores a login with storageState, so reuse it.' : 'No login setup was found. If the task needs a login, sign in as a seeded user, once, in a setup project that saves storageState.';
+    const exec = { npm: 'npx', bun: 'bunx' }[manager] ?? `${manager} exec`;
     const task = {
-      web: `Write one Playwright test that performs the task and saves a screenshot at each named point (for example ${code('01-start.png')}, ${code('02-filled.png')}, ${code('03-done.png')}) and a trace. ${saved} Run it with ${code('--trace on')} and ${code('--output')} set to that folder. ${playwright.config
+      web: `Write one Playwright test that performs the task and saves a screenshot at each named point (for example ${code('01-start.png')}, ${code('02-filled.png')}, ${code('03-done.png')}) and a trace. ${saved} Run it with ${code('--trace on')} and ${code('--output')} set to that side's folder, which Playwright empties at the start of a run. Give the first page load a long timeout: a dev server that starts cold can take 30 seconds. If the browser or its system libraries are missing, run ${code(`${exec} playwright install chromium`)} (CI needs ${code('--with-deps')}). ${playwright.config
         ? `Reuse ${where(playwright.config)}${playwright.webServer ? ', which already starts the app,' : ''}${scripts.test ? ` and the way it is run today, ${code(scripts.test)}` : ''}. ${login}`
         : `There is no Playwright config. Add ${code('@playwright/test')} as a dev dependency and a ${code('playwright.config.ts')} ${packageDir === '.' ? 'at the root' : `in ${where(packageDir)}`} whose ${code('webServer')} starts the app${scripts.start ? ` with ${code(scripts.start)}` : ''}. ${login}`}`,
       electron: `Write one Playwright test with its Electron support, which its documentation calls experimental. Launch the app with ${code(`electron.launch({ args: ['${main ?? '<main file>'}'] })`)}, take the window from ${code('firstWindow()')}, and start and stop the trace on ${code('electronApp.context().tracing')}. If the launch times out, check that the ${code('nodeCliInspect')} fuse is not turned off. ${saved} ${playwright.config ? `Reuse ${where(playwright.config)}. ` : ''}${login}`,
@@ -193,9 +194,10 @@ export default {
         : `Write one Maestro flow${hasMaestro ? ' next to the existing ones' : ''} for the task. Use ${code('- takeScreenshot: <name>')} at each named point and run it with ${code('maestro test --test-output-dir <folder> <flow>.yaml')}. ${saved}${hasMaestro ? '' : ' There are no Maestro flows in this repository yet, so install the CLI first.'}`,
     }[kind];
 
-    const before = `Run the same test twice, on the base and on this pull request, with the same data. For the base, put its code under the test: ${code("git checkout $(git merge-base origin/HEAD HEAD) -- . ':(exclude)<the proof test and its config>'")}, rebuild if the app needs it, run with ${code('PROOF_SIDE=before')}, then ${code('git checkout HEAD -- .')} and run with ${code('PROOF_SIDE=after')}. A new feature makes the before run fail at the step that needs it. Keep that run: its screenshot and trace are the before.`;
+    const server = ['web', 'electron'].includes(kind);
+    const before = `Run the same test twice, on the base and on this pull request, with the same data. For the base, put its code under the test: ${code("git checkout $(git merge-base origin/HEAD HEAD) -- . ':(exclude)<the proof test and its config>'")}, rebuild if the app needs it, run with ${code('PROOF_SIDE=before')}, then ${code('git checkout HEAD -- .')} and run with ${code('PROOF_SIDE=after')}. ${server ? 'Stop any running dev server first, because a config that reuses a running server tests the code that server started with, not the code you checked out. ' : ''}Files the pull request added stay in place. A new feature makes the before run fail at the step that needs it. Keep that run: its screenshot and trace are the before.`;
 
-    const upload = `Run ${code(`node ${script} stamp ${proof}`)} after both runs. It writes ${code('proof.json')} with this commit and the size of every file. Upload the folder as ${code(proof)} and put its link in the pull request description. Copy ${code(example('proof-check.mjs'))} to ${where(script)}.${kind === 'mobile' ? ' If CI cannot start a simulator or emulator, run this on a developer machine and say so in the pull request: the check below then cannot run in CI.' : ''}`;
+    const upload = `Run ${code(`node ${script} stamp ${proof}`)} after both runs. It writes ${code('proof.json')} with this commit and the size of every file, so commit first: a later commit makes the check fail. Upload the folder as ${code(proof)} and put its link in the pull request description. Copy ${code(example('proof-check.mjs'))} to ${where(script)}.${kind === 'mobile' ? ' If CI cannot start a simulator or emulator, run this on a developer machine and say so in the pull request: the check below then cannot run in CI.' : ''}`;
 
     const yaml = `name: Proof
 on:
@@ -210,7 +212,8 @@ jobs:
       - uses: ${actions.checkout}
         with: { fetch-depth: 0, persist-credentials: false }
       # Setup and install: copy these steps from ${testJob ? `job ${testJob.id} in ${testJob.file}` : 'the job that runs the tests'}.
-      # Run the test as in step 3, the after side first, then the before side with continue-on-error: true.
+      # Run the test as in step 3: the after side, then the before side with continue-on-error: true.
+      # For the base use github.event.pull_request.base.sha, passed in env: and quoted, not written into the command line.
       - run: node ${script} stamp ${proof}
       - uses: ${actions.upload}
         with: { name: ${proof}, path: ${proof}, if-no-files-found: error }
@@ -224,7 +227,7 @@ jobs:
       - uses: ${actions.download}
         with: { name: ${proof}, path: ${proof} }
       - run: node ${script} check ${proof} --require ${required}`;
-    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')} with read-only permissions, takes no secrets, and puts no pull request text in a shell line, so a pull request from a fork cannot change what it runs beyond its own code. It does not post to the pull request, because that needs write access that a fork does not get. Do not require it before ${code('require-checks')} has a gate for it: a workflow with a path filter that does not run stays pending.`;
+    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')}, not ${code('pull_request_target')}, with read-only permissions and no secrets, and no pull request text goes into a shell line, so a pull request from a fork can run only what it already could. It does not post to the pull request, because a fork gets no write access: link the artifact by hand. If you make it a required check, move the path filter into the jobs, because a required workflow that the filter skips stays pending and blocks every other pull request.`;
 
     const judge = 'Look at the screenshots yourself. Proof shows what the script did, not that it was the right thing, so say in the pull request what each picture shows, and what it does not.';
     return [area, task, before, upload, presence, judge];
@@ -232,7 +235,7 @@ jobs:
 
   proof({ kind, proof }) {
     const hide = { web: 'the button the task needs', electron: 'the button the task needs', cli: 'the option or subcommand the task needs', mobile: 'the button the task needs' }[kind];
-    return `Hide ${hide}, for example with ${code('display: none')} or by removing it from the markup. Expected: the proof script is red at the step that needs it, and its trace or output shows where. Put the change back. Then delete the upload step from ${code('.github/workflows/proof.yml')} in a draft pull request. Expected: ${code('proof-check')} is red, and its log says ${code(proof)} could not be downloaded. Close the draft pull request without merging.`;
+    return `Hide ${hide}: ${kind === 'cli' ? 'take it out of the code' : `remove it from the markup, because a component that does not pass attributes on ignores ${code('display: none')}`}. ${['web', 'electron'].includes(kind) ? 'Stop any running dev server first. ' : ''}Expected: the proof script is red at the step that needs it, and its trace or output shows where. If it stays green, the script does not use that button, or a server is serving old code, so fix the script and not the check. Put the change back. Then delete the upload step from ${code('.github/workflows/proof.yml')} in a draft pull request. Expected: ${code('proof-check')} is red, and its log says ${code(proof)} could not be downloaded. Close the draft pull request without merging.`;
   },
 
   undo({ proof }) {

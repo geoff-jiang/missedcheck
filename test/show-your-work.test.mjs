@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 import { readFacts } from '../src/facts.mjs';
 import { choose } from '../src/suggest.mjs';
 import { playbooks } from '../src/playbooks/index.mjs';
@@ -186,6 +187,8 @@ test('the steps fit the kind of app and name its own files', (t) => {
   assert.match(web.steps, /`npm run test:e2e`/);
   assert.match(web.steps, /No login setup was found/);
   assert.match(web.steps, /--require \.png,\.zip/);
+  assert.match(web.steps, /run `npx playwright install chromium` \(CI needs `--with-deps`\)/);
+  assert.match(web.steps, /Stop any running dev server first/);
   assert.doesNotMatch(web.steps, /Detox|Maestro|electron\.launch|takeScreenshot/);
 
   git(repo, 'rm', '-q', 'playwright.config.ts');
@@ -227,9 +230,14 @@ test('the workflow copies the pins and setup of the repository, takes no secrets
   assert.match(text, /uses: actions\/upload-artifact@def456/);
   assert.match(text, /uses: actions\/download-artifact@v8/);
   assert.match(text, /copy these steps from job unit in \.github\/workflows\/ci\.yml/);
-  assert.match(text, /^ {3}  permissions:\n {3}    contents: read$/m);
+  assert.match(text, /^ {3}permissions:\n {3}  contents: read$/m);
   assert.match(text, /persist-credentials: false/);
-  assert.doesNotMatch(text, /pull_request_target|secrets\.|github\.event\.pull_request\.(?:title|body|head\.ref)|\$\{\{ github\.head_ref/);
+  const yaml = /```yaml\n([\s\S]*?)```/.exec(text)[1].replace(/^ {3}/gm, '');
+  const workflow = parse(yaml);
+  assert.deepEqual(Object.keys(workflow.jobs), ['proof', 'proof-check']);
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  assert.equal(workflow.jobs['proof-check'].needs, 'proof');
+  assert.doesNotMatch(yaml, /pull_request_target|secrets\.|github\.event\.pull_request\.(?:title|body|head\.ref)|\$\{\{ github\.head_ref/);
   assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/proof-check\.mjs/);
 });
 
@@ -243,6 +251,7 @@ test('the proof, the undo and everything printed avoid claims about speed, and t
   assert.doesNotMatch(printed, /\b(?:faster|quicker|speed|shorten|saves? time)\b[^.]*review|review[^.]*\b(?:faster|quicker|speeds?)\b/i);
   assert.match(printed, /does not (?:shorten|speed)|Proof shows what the script did/);
   assert.match(showYourWork.proof(fill), /Expected: the proof script is red at the step that needs it/);
+  assert.match(showYourWork.proof(fill), /If it stays green, the script does not use that button, or a server is serving old code/);
   assert.match(showYourWork.proof(fill), /delete the upload step .* Expected: `proof-check` is red/);
   assert.match(showYourWork.undo(fill), /Delete `\.github\/workflows\/proof\.yml`/);
   assert.match(printed, /`` apps\/`bad`/);
