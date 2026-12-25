@@ -1,6 +1,6 @@
 import { readFacts } from './facts.mjs';
 import { approvalTime, areaStats, currentRules, eligibility, laneMap, laneMoves, mergedChanges, stillInPlace, suggestions } from './measures.mjs';
-import { code, plain } from './markdown.mjs';
+import { code, npxNote, plain } from './markdown.mjs';
 
 // `teralyst status`: where a team stands, from Git, GitHub and teralyst.json. It only reads, and a fact that cannot be read is unknown, with the reason.
 //   readStatus(directory, { ref, github, now }) -> { revision, map, merged, areas, moves, suggestions, adopted, approval, eligibility, next, seconds }, which is also what --json prints
@@ -139,7 +139,7 @@ const slow = ({ seconds = {} }) => {
 export function formatStatus(status) {
   const { revision, map, next } = status;
   const head = `# Teralyst status\n\nRevision ${revision.slice(0, 7)}. Read-only: nothing has been changed.`;
-  if (!map.rules) return `${head}\n\nThere is no ${code('teralyst.json')} at this revision, so there is no map of lanes to show.\nRun ${code('teralyst start')} to choose a first area.\n`;
-  if (map.rules.missing) return `${head}\n\n## Map\n\n${formatMap(map).join('\n')}\n`;
-  return `${head}\n\n${[...sections({ ...status, next }).map(([title, lines]) => `## ${title}\n\n${lines.join('\n')}`), ...slow(status)].join('\n\n')}\n`;
+  if (!map.rules) return `${head}\n\nThere is no ${code('teralyst.json')} at this revision, so there is no map of lanes to show.\nRun ${code('teralyst start')} to choose a first area.\n\n${npxNote}\n`;
+  if (map.rules.missing) return `${head}\n\n## Map\n\n${formatMap(map).join('\n')}\n\n${npxNote}\n`;
+  return `${head}\n\n${[...sections({ ...status, next }).map(([title, lines]) => `## ${title}\n\n${lines.join('\n')}`), ...slow(status), npxNote].join('\n\n')}\n`;
 }

@@ -1,3 +1,3 @@
 # Keep optional AI advice outside the CLI
 
-The CLI produces its audit and patch from repository files and explicit maintainer choices. Maintainers can share a reviewable summary with their existing coding agent to interpret ambiguous findings. A built-in model integration would make that handoff smoother, but using the existing agent gives maintainers control over what they share and keeps the same patch reproducible across agents.
+The CLI produces its suggestions, status and patches from repository files, GitHub and explicit maintainer choices. The judgment, such as which area to start with and how to write a check, is left to the maintainer's own coding agent, which reads the guide that `start` prints. A built-in model integration would make that smoother, but using the existing agent gives maintainers control over what they share and keeps the same output reproducible across agents.

@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { audit, createPatch, NeedsChoice } from '../src/audit.mjs';
+import { createPatch, NeedsChoice } from '../src/audit.mjs';
 import { createWorkflowPatch } from '../src/create.mjs';
 import { formatCheck, parseRepository, readCheck } from '../src/check.mjs';
 import { laneRuleset, laneWorkflows } from '../src/enforce.mjs';
 import { connect, connectTo } from '../src/github.mjs';
 import { formatHistory, readHistory } from '../src/history.mjs';
 import { createHookPatch } from '../src/hook.mjs';
-import { formatAdvice, formatAudit } from '../src/format.mjs';
-import { formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStart, readStart } from '../src/start.mjs';
 import { postLane, readEvent } from '../src/post.mjs';
 import { formatShare, readShare } from '../src/share.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 import { formatOpened, openSuggestion, weeklyWorkflow } from '../src/issues.mjs';
+import { formatRemove, readRemove } from '../src/remove.mjs';
 import { formatAll, formatOnly, formatSuggestion, suggest, suggestOnly } from '../src/suggest.mjs';
 
 const usage = `Usage: teralyst <command> [checkout] [options]
@@ -26,18 +25,16 @@ Commands:
            (--open turns it into a GitHub issue, --workflow adds a weekly job that does so)
   status   Show which areas are in which lane, what happened there lately, and one next step (read-only)
            --share prints a short summary of ranges that you may choose to send to us. Nothing is sent
-  handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
-  audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
   hook     Print a patch that makes Claude Code run your checks before it finishes
   check    Say which lane a pull request is in and what it still needs (--pr <number>, read-only)
            (--workflow adds the job that posts it on every pull request, --ruleset prints the rule that requires it)
   history  Print past review comments, fixes, and written rules for your agent to turn into checks
-  advice   Print a summary of open questions to share with your coding agent
+  remove   Print what Teralyst put in this repository and how to take each part out (deletes nothing)
 
 Options:
   --ref <commit>       Revision to read (default: HEAD; uncommitted changes are ignored)
-  --workflow <path>    Workflow to patch when the audit needs your decision
+  --workflow <path>    Workflow to patch when more than one could be
                        With suggest: --workflow alone prints a patch that adds a weekly job
   --create             Write a new pull request test workflow when none exists
   --no-other-tests     With --create: you checked that no other service tests pull requests
@@ -53,7 +50,9 @@ Options:
   --pr <number>        With check: the pull request to read
   --post               With check, inside a workflow: check the pull requests the event is about and post teralyst/lane
   --repo <owner/name>  With check: read this repository instead of the origin remote, so no checkout is needed
-  --json               Print the audit, status, suggestion or check as JSON
+  --ruleset            With check: print the rule that requires teralyst/lane, for an administrator to apply
+  --share              With status: print a short summary of ranges that you may choose to send to us
+  --json               Print the status, suggestion or check as JSON
   --help               Show this help
 
 Exit codes: 0 done, 1 error, 2 a maintainer decision is needed, 3 check found something missing
@@ -87,11 +86,10 @@ function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: suggesting ? { ...options, workflow: { type: 'boolean' } } : options });
   if (values.help) return process.stdout.write(usage);
   const [command, ...rest] = positionals;
-  const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
   const [directory = '.', ...extra] = rest;
-  if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice', 'check'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (!['start', 'suggest', 'status', 'patch', 'hook', 'history', 'remove', 'check'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
   if (values.share && (command !== 'status' || values.json)) throw new Error('--share only applies to status, and not with --json');
-  if (values.json && !['audit', 'status', 'suggest', 'check'].includes(command)) throw new Error('--json only applies to audit, status, suggest and check');
+  if (values.json && !['status', 'suggest', 'check'].includes(command)) throw new Error('--json only applies to status, suggest and check');
   if ((values.pr !== undefined || values.repo !== undefined || values.post || values.ruleset) && command !== 'check') throw new Error('--pr, --repo, --post and --ruleset only apply to check');
   if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
   if (values.only !== undefined && (command !== 'suggest' || values.all || values.open || values.workflow)) throw new Error('--only applies to suggest, without --all, --open or --workflow');
@@ -173,7 +171,6 @@ function main() {
     process.stdout.write(values.json ? `${JSON.stringify(result, null, 2)}\n` : values.all ? formatAll(result) : formatSuggestion(result));
     return;
   }
-  if (command === 'handoff') return process.stdout.write(formatHandoff(handoff, readGuide(directory, values.ref)));
   if (command === 'status' && values.share) return process.stdout.write(formatShare(readShare(directory, { ref: values.ref })));
   if (command === 'status') {
     const status = readStatus(directory, { ref: values.ref });
@@ -198,9 +195,7 @@ function main() {
     if (!patch) process.stderr.write('Tests already run on pull requests. No patch needed.\n');
     return;
   }
-  const report = audit(directory, values.ref);
-  if (values.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  else process.stdout.write(command === 'audit' ? formatAudit(report) : formatAdvice(report));
+  process.stdout.write(formatRemove(readRemove(directory, { ref: values.ref })));
 }
 
 try {

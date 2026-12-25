@@ -2,36 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
 import { parse } from 'yaml';
-import { hookCommandLine, isCheck, recommendHooks } from './hook.mjs';
-import { addPullRequestTrigger, inspectWorkflow, isTestScript, pullRequestCommands } from './workflow.mjs';
+import { addPullRequestTrigger, inspectWorkflow, isTestScript } from './workflow.mjs';
 
 export const instructionFile = /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.github\/copilot-instructions\.md$|^\.cursorrules$|^\.cursor\/rules\//;
-const hookFile = /^\.husky\/[^_./][^/]*$|^\.githooks\/|^\.?lefthook\.ya?ml$|^\.pre-commit-config\.yaml$|^\.cursor\/hooks\.json$|^\.codex\/hooks\.json$/;
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 export const otherCi = /^(?:\.circleci\/config\.ya?ml|\.travis\.yml|\.gitlab-ci\.yml|azure-pipelines\.ya?ml|bitrise\.yml|Jenkinsfile|\.buildkite\/|\.woodpecker(?:\/|\.ya?ml$)|\.drone\.yml|\.cirrus\.yml)/;
-export const localChecks = [
-  { names: ['lint', 'lint:check', 'lint:ci', 'lint:all'], covers: /\blint\b|eslint|oxlint|\bbiome (?:ci|check|lint)\b|\bxo\b|\bstandard\b/i },
-  { names: ['typecheck', 'type-check', 'check-types', 'check:types', 'types:check', 'typecheck:all'], covers: /type-?check|check[-:]types|\b(?:vue-)?tsc\b|\btsgo\b|svelte-check|astro check|\btypes?\b/i },
-  { names: ['format:check', 'format-check', 'check:format', 'check-format', 'fmt:check', 'prettier:check'], covers: /format|\bfmt\b|prettier|\bbiome (?:ci|check|format)\b|\blint\b/i },
-];
-
-// Checks people can run locally that no pull request runs, or undefined when it cannot be sure.
-export function findSkippedChecks({ files, read }, scripts, workflows) {
-  if (!workflows.length || files.some((path) => otherCi.test(path))) return undefined;
-  // The other patch already puts a "candidate" or "unclear" workflow on pull requests.
-  const commands = workflows.map(({ path, status }) => pullRequestCommands(read(path), scripts, ['candidate', 'unclear'].includes(status)));
-  if (commands.includes(undefined)) return undefined;
-  const text = commands.join('\n');
-  return localChecks.filter(({ covers }) => !covers.test(text))
-    .map(({ names }) => names.find((name) => scripts[name] && isCheck(name, scripts))).filter(Boolean);
-}
-
-const unknowns = [
-  'GitHub merge requirements are not visible from a checkout, so a check that runs may still not block merging.',
-  'Checks and hooks were read, not run. This audit is not evidence that they pass or block.',
-];
-
 const workspaceLayout = 'the repository is a multi-package workspace';
 
 export class NeedsChoice extends Error {}
@@ -91,42 +67,6 @@ function layoutReasons({ files, read }, manifest) {
   return reasons;
 }
 
-export function missingScripts(text, scripts) {
-  const mentioned = [...text.matchAll(/\b(?:npm|pnpm|yarn|bun) run ([\w:-]+)/g)].map(([, name]) => name);
-  return [...new Set(mentioned)].filter((name) => !(name in scripts));
-}
-
-function buildQuestions({ workflows, patchCandidates, instructions, locks, uncovered, source, scripts, workspace }) {
-  const questions = [];
-  if (patchCandidates.length > 1) {
-    questions.push({ files: patchCandidates, question: 'Which workflow should also run on pull requests?' });
-  }
-  for (const { path, status, reasons, uncertain } of workflows) {
-    if (status === 'unclear') {
-      questions.push({ files: [path], question: `Should this workflow run on pull requests? It needs a decision because ${reasons.join('; ')}.` });
-    } else if (status === 'present' && uncertain) {
-      questions.push({ files: [path], question: `Does this check cover every pull request you expect? Note that ${reasons.join('; ')}.` });
-    }
-  }
-  // With tests already on pull requests, scripts CI leaves out are usually deliberate.
-  if (uncovered.length && !workflows.some(({ status }) => status === 'present')) {
-    const unread = workflows.filter(({ unreadCommands }) => unreadCommands.length);
-    questions.push(unread.length
-      ? { files: ['package.json', ...unread.map(({ path }) => path)], question: `Does CI run these test scripts: ${uncovered.join(', ')}? This tool could not tell what ${[...new Set(unread.flatMap(({ unreadCommands }) => unreadCommands))].join(', ')} run.` }
-      : { files: ['package.json'], question: `No workflow was seen running these test scripts: ${uncovered.join(', ')}. Should CI run them? "patch --create" writes a pull request workflow for \`test\`.` });
-  }
-  if (locks.length > 1) {
-    questions.push({ files: locks, question: 'Which package manager is current? More than one lockfile is committed.' });
-  }
-  for (const path of workspace ? [] : instructions.filter((file) => !file.includes('/'))) {
-    const missing = missingScripts(source.read(path), scripts);
-    if (missing.length) {
-      questions.push({ files: [path, 'package.json'], question: `The instructions mention scripts that package.json does not define: ${missing.join(', ')}. Which is right?` });
-    }
-  }
-  return questions;
-}
-
 export function audit(directory, ref = 'HEAD') {
   const source = openRevision(directory, ref);
   const manifest = readPackage(source);
@@ -164,26 +104,7 @@ export function audit(directory, ref = 'HEAD') {
   }
 
   const patchCandidates = workflows.filter(({ status }) => status === 'candidate').map(({ path }) => path);
-  const instructions = files.filter((path) => instructionFile.test(path));
-  const locks = files.filter((path) => Object.values(lockfileOf).flat().includes(path));
-  const hooks = files.filter((path) => hookFile.test(path)
-    || (path === '.claude/settings.json' && read(path).includes('"hooks"')));
-
-  const recommendations = recommendHooks(source, manifest);
-  const skippedChecks = findSkippedChecks(source, scripts, workflows);
-  return {
-    revision: source.revision,
-    package: { path: 'package.json', name: manifest.name, packageManager: manifest.packageManager, lockfiles: locks, testScripts },
-    instructions,
-    hooks,
-    workflows,
-    patchCandidates,
-    questions: buildQuestions({ workflows, patchCandidates, instructions, locks, uncovered, source, scripts, workspace: layout.includes(workspaceLayout) }),
-    hookRecommendations: { ...recommendations, run: hookCommandLine(recommendations) },
-    skippedChecks: skippedChecks ?? [],
-    skippedChecksKnown: skippedChecks !== undefined,
-    unknowns,
-  };
+  return { revision: source.revision, workflows, patchCandidates };
 }
 
 function choose({ workflows, patchCandidates }, requested) {
@@ -201,7 +122,8 @@ function choose({ workflows, patchCandidates }, requested) {
     ? patchCandidates
     : workflows.filter(({ status }) => status === 'unclear').map(({ path }) => path);
   if (open.length) {
-    throw new NeedsChoice(`Choose a workflow with --workflow <path>. Run "advice" for the open questions.\n${open.map((path) => `  ${path}`).join('\n')}`);
+    const why = (path) => workflows.find((workflow) => workflow.path === path).reasons.join('; ');
+    throw new NeedsChoice(`Choose a workflow with --workflow <path>:\n${open.map((path) => `  ${path}${why(path) ? `: ${why(path)}` : ''}`).join('\n')}`);
   }
   if (workflows.some(({ status }) => status === 'present')) return undefined;
   throw new NeedsChoice('No push workflow running a package test script was found, so there is nothing to extend. If nothing tests pull requests, "patch --create" writes a new workflow.');

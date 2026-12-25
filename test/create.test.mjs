@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parse } from 'yaml';
+import { audit } from '../src/audit.mjs';
 import { missingBuild, outsideChecks, publishesWorkflows, testWorkflow } from '../src/create.mjs';
 import { cli, fixture, git, run, workflow, write } from './helpers.mjs';
 
@@ -22,7 +23,7 @@ test('--create writes a workflow the audit then sees, and refuses to guess', (t)
   assert.equal(patch.status, 0, patch.stderr);
   assert.equal(run(repo, 'git', ['apply', '--index', '-'], patch.stdout).status, 0);
   git(repo, 'commit', '-qm', 'Add tests');
-  assert.equal(JSON.parse(cli(repo, 'audit', '--json').stdout).workflows[0].status, 'present');
+  assert.equal(audit(repo).workflows[0].status, 'present');
   assert.equal(cli(repo, 'patch', '--create', '--no-other-tests').stdout, '');
 
   git(repo, 'rm', '-qr', '.github');
@@ -75,33 +76,14 @@ test('checks from other services are reported, and GitHub Actions runs are not',
   ]), ['Buildkite: unit', 'ci/circleci: test']);
 });
 
-test('checks that no pull request runs are listed, and --run adds them', (t) => {
+test('--run adds a script to the workflow it writes, and refuses one that package.json does not define', (t) => {
   const repo = fixture(t);
-  const scripts = { test: 'node --test', lint: 'eslint .', typecheck: 'tsc --noEmit', 'format:check': 'prettier --check .' };
-  const skipped = (run, extra = scripts, files = {}) => {
-    write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: extra }));
-    write(repo, workflow, `on: pull_request\njobs:\n  a:\n    steps:\n${run.map((line) => `      - ${line}\n`).join('')}`);
-    for (const [path, text] of Object.entries(files)) write(repo, path, text);
-    git(repo, 'add', '.');
-    git(repo, 'commit', '-qm', 'Change', '--allow-empty');
-    return JSON.parse(cli(repo, 'audit', '--json').stdout).skippedChecks;
-  };
-  assert.deepEqual(skipped(['run: npm test']), ['lint', 'typecheck', 'format:check']);
+  write(repo, 'package.json', JSON.stringify({ name: 'x', scripts: { test: 'node --test', lint: 'eslint .', typecheck: 'tsc --noEmit' } }));
+  write(repo, workflow, 'on: pull_request\njobs:\n  a:\n    steps:\n      - run: npm test\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'Change');
   const patch = cli(repo, 'patch', '--create', '--run', 'lint', '--run', 'typecheck');
   assert.equal(patch.status, 0, patch.stderr);
   assert.match(patch.stdout, /pull-request-checks\.yml[\s\S]*npm run lint\n\+ +- run: npm run typecheck/);
   assert.equal(cli(repo, 'patch', '--create', '--run', 'nope').status, 1);
-
-  assert.deepEqual(skipped(['run: npm run lint', 'run: npx tsc -p .']), []);
-  assert.deepEqual(skipped(['run: npm run build'], { ...scripts, build: 'tsc && vite build' }), ['lint', 'format:check']);
-  assert.deepEqual(skipped(['run: npm test'], { lint: 'eslint --fix .' }), [], 'a script that rewrites files is not a check');
-  assert.deepEqual(skipped(['run: npx turbo run ci']), [], 'a command it cannot read means it stays silent');
-  assert.deepEqual(skipped(['uses: ./.github/actions/verify']), []);
-  assert.deepEqual(skipped(['run: npm test'], { ...scripts, pretest: 'npm run lint' }), ['typecheck'], 'npm runs pretest before test');
-  assert.deepEqual(skipped(['run: pnpm verify'], { ...scripts, verify: 'run-s lint typecheck' }), []);
-  write(repo, '.github/workflows/target.yml', 'on: pull_request_target\njobs:\n  a:\n    steps:\n      - run: npm run lint\n');
-  assert.deepEqual(skipped(['run: npm test']), ['typecheck']);
-  write(repo, '.github/workflows/target.yml', 'on: pull_request_target\njobs:\n  cla:\n    uses: org/cla/.github/workflows/cla.yml@v1\n');
-  assert.deepEqual(skipped(['run: npm test']), ['lint', 'typecheck', 'format:check']);
-  assert.deepEqual(skipped(['run: npm test'], scripts, { '.circleci/config.yml': 'version: 2' }), []);
 });
