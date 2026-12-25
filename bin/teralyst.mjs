@@ -10,6 +10,7 @@ import { createHookPatch } from '../src/hook.mjs';
 import { formatAdvice, formatAudit } from '../src/format.mjs';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { postLane, readEvent } from '../src/post.mjs';
+import { formatShare, readShare } from '../src/share.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 import { formatOpened, openSuggestion, weeklyWorkflow } from '../src/issues.mjs';
 import { formatAll, formatOnly, formatSuggestion, suggest, suggestOnly } from '../src/suggest.mjs';
@@ -23,6 +24,7 @@ Commands:
   suggest  Print the first improvement that fits this repository, with steps for your coding agent
            (--open turns it into a GitHub issue, --workflow adds a weekly job that does so)
   status   Show which areas are in which lane, what happened there lately, and one next step (read-only)
+           --share prints a short summary of ranges that you may choose to send to us. Nothing is sent
   handoff  Print a prompt for longer work: risks, failing, instructions, comments, problems, reviews
   audit    List the checks, hooks, and instructions in a revision (--json for data)
   patch    Print a patch that adds pull_request to an existing test workflow
@@ -76,6 +78,7 @@ function main() {
     ruleset: { type: 'boolean' },
     repo: { type: 'string' },
     json: { type: 'boolean' },
+    share: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
   };
   // "suggest --workflow" is a switch, and "patch --workflow <path>" takes a path.
@@ -86,6 +89,7 @@ function main() {
   const handoff = command === 'handoff' ? rest.shift() ?? '' : undefined;
   const [directory = '.', ...extra] = rest;
   if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice', 'check'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
+  if (values.share && (command !== 'status' || values.json)) throw new Error('--share only applies to status, and not with --json');
   if (values.json && !['audit', 'status', 'suggest', 'check'].includes(command)) throw new Error('--json only applies to audit, status, suggest and check');
   if ((values.pr !== undefined || values.repo !== undefined || values.post || values.ruleset) && command !== 'check') throw new Error('--pr, --repo, --post and --ruleset only apply to check');
   if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
@@ -166,6 +170,7 @@ function main() {
     return;
   }
   if (command === 'handoff') return process.stdout.write(formatHandoff(handoff, readGuide(directory, values.ref)));
+  if (command === 'status' && values.share) return process.stdout.write(formatShare(readShare(directory, { ref: values.ref })));
   if (command === 'status') {
     const status = readStatus(directory, { ref: values.ref });
     process.stdout.write(values.json ? `${JSON.stringify(status, null, 2)}\n` : formatStatus(status));

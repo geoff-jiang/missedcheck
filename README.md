@@ -69,6 +69,17 @@ The history is the last 90 days of the first-parent line of `--ref` (default `HE
 and large histories are bounded, and it says when a part stopped early or took long. `--json`
 prints the same as data. Eligible does not mean safe, and only a person changes a lane.
 
+### Sharing what happened
+
+`teralyst status --share` prints a short summary that you may choose to send to us. Teralyst
+sends nothing, and the summary is confidential, not anonymous: we would know who sent it.
+It holds, for each playbook, how many suggestions were offered, accepted and declined and how
+many improvements are still in place; the number of areas in each lane, and fixes and rework,
+all as ranges; and the Teralyst version. It never holds repository, people, file, area or branch
+names, code, paths, commands, issue text, links, commit IDs or a hash of any of these. It is built
+from a fixed list of labels and the names of Teralyst's own playbooks, so a name from an issue or
+`teralyst.json` that Teralyst does not know is left out.
+
 ## What it suggests
 
 `teralyst suggest` checks nine playbooks in this order and prints the first one that fits. It
@@ -98,7 +109,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | --- | --- | --- |
 | `start` | Prints a guide for your coding agent, based on what your repo is missing | [Four repos, from nothing to protected](docs/evidence/four-repos.md) |
 | `suggest` | Prints the first improvement that fits your repo: why, steps for your coding agent, how to prove it works, how to undo it. `--all` lists every playbook, `--json` gives data. `--open` turns it into a GitHub issue, and `--workflow` prints a weekly job that does so | [Tests](test/suggest.test.mjs), [issues](test/issues.test.mjs) |
-| `status` | Shows the lanes of your areas, what merged in them under the rules of its time, rework, lane moves, and one next step. Read-only. `--json` gives data | [Tests](test/status.test.mjs), [measures](test/measures.test.mjs) |
+| `status` | Shows the lanes of your areas, what merged in them under the rules of its time, rework, lane moves, and one next step. Read-only. `--json` gives data, `--share` a summary in ranges that you may send us | [Tests](test/status.test.mjs), [measures](test/measures.test.mjs), [share](test/share.test.mjs) |
 | `handoff` | Prints a prompt for longer work another agent can do: `risks`, `failing`, `instructions`, `comments`, `problems` or `reviews` | [Tests](test/guide.test.mjs) |
 | `audit` | Shows which workflows test pull requests, which lint, type, and format checks they skip, and which agent hooks would fit your repo | Same output every time for the same commit |
 | `patch` | Makes your existing tests run on pull requests too | [A bug without it: no checks](https://github.com/geoff-jiang/altcha/pull/2). [The same bug with it: caught](https://github.com/geoff-jiang/altcha/pull/3) |
