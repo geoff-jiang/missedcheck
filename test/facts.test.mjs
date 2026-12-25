@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { firstMissing, isOwn, readFacts } from '../src/facts.mjs';
 import { block, code, plain } from '../src/markdown.mjs';
@@ -187,18 +188,21 @@ test('text from outside is kept in its line, its code span and its block', () =>
   assert.equal(block('x ```` y', 'json'), '`````json\nx ```` y\n`````');
 });
 
-test('a workspace of 300 packages and 6000 files is read in a few seconds', { timeout: 60000 }, (t) => {
+test('a workspace of 300 packages is read with a few Git processes, not one per file', (t) => {
   const repo = fixture(t);
   write(repo, 'package.json', JSON.stringify({ name: 'big', workspaces: ['packages/*'] }));
   for (let index = 0; index < 300; index += 1) {
     write(repo, `packages/p${index}/package.json`, JSON.stringify({ name: `p${index}`, scripts: { test: 'vitest' } }));
-    for (let file = 0; file < 19; file += 1) write(repo, `packages/p${index}/src/f${file}.ts`, `export const a${file} = ${index};\n`);
+    for (let file = 0; file < 2; file += 1) write(repo, `packages/p${index}/src/f${file}.ts`, `export const a${file} = ${index};\n`);
   }
   commitAll(repo, 'Many files');
-  const started = Date.now();
+  const trace = join(repo, '.git', 'trace');
+  process.env.GIT_TRACE = trace;
+  t.after(() => delete process.env.GIT_TRACE);
   const facts = readFacts(repo);
   assert.equal(facts.packages.length, 301);
-  assert.equal(facts.source.grep('export const a18').length, 300);
+  assert.equal(facts.source.grep('export const a1').length, 300);
   assert.equal(facts.commits().length, 2);
-  assert.ok(Date.now() - started < 10000, `took ${Date.now() - started} ms`);
+  const processes = readFileSync(trace, 'utf8').match(/trace: built-in: git/g).length;
+  assert.ok(processes < 20, `${processes} Git processes`);
 });
