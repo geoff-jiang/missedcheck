@@ -1,154 +1,124 @@
 import assert from 'node:assert/strict';
-import { symlinkSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { formatStatus, readStatus, realSecrets } from '../src/status.mjs';
-import { cli, fixture, git, testWorkflow, workflow, write } from './helpers.mjs';
+import { formatStatus, readStatus } from '../src/status.mjs';
+import { addOrigin, base, cli, cliWith, fakeGh, fakeGitHub, fixture, squash } from './helpers.mjs';
 
-const passing = { required: { branch: 'main', names: ['test'] }, lastMerged: { number: 7, state: 'SUCCESS' } };
-const commit = (repo) => {
-  git(repo, 'add', '--all');
-  git(repo, 'commit', '-qm', 'Change');
-};
-const read = (repo, github = passing) => readStatus(repo, 'HEAD', () => github);
-const item = (status, name) => [...status.sections.safety, ...status.sections.agents].find((entry) => entry.name === name);
-const onPullRequests = testWorkflow.replace('push:', 'pull_request:');
+const json = (value) => JSON.stringify(value);
+const ciRun = 'https://github.com/acme/widgets/actions/runs/123';
+const enforced = { required: { classic: ['teralyst/lane'] } };
+const read = (repo, github = fakeGitHub(enforced)) => readStatus(repo, { github, now: base });
 
-function protectedRepo(t) {
+test('without teralyst.json it says so in two lines, points to start, and does not ask GitHub', (t) => {
   const repo = fixture(t);
-  write(repo, workflow, onPullRequests);
-  write(repo, '.nvmrc', '24\n');
-  write(repo, '.claude/hooks/teralyst.mjs', '');
-  write(repo, '.claude/settings.json', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR"/.claude/hooks/teralyst.mjs finish' }] }] } }));
-  commit(repo);
-  return repo;
-}
+  const github = fakeGitHub();
+  const status = read(repo, github);
+  assert.deepEqual(github.requests, []);
+  assert.equal(status.next, null);
+  assert.equal(formatStatus(status).split('\n').slice(4, 6).join('\n'), 'There is no `teralyst.json` at this revision, so there is no map of lanes to show.\nRun `teralyst start` to choose a first area.');
+  const run = cli(repo, 'status');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Run `teralyst start`/);
+  assert.deepEqual(JSON.parse(cli(repo, 'status', '--json').stdout).map, { rules: null });
+});
 
-test('a repository is protected only when every safety item passes', (t) => {
-  const repo = protectedRepo(t);
+test('an unreadable teralyst.json is said, and nothing else is guessed', (t) => {
+  const repo = fixture(t);
+  squash(repo, 'Old format (#1)', { 'teralyst.json': json({ level: 2 }) }, 5);
+  const text = formatStatus(read(repo));
+  assert.match(text, /Unknown: teralyst\.json: "level" was a setting of an older Teralyst/);
+  assert.doesNotMatch(text, /Merged changes/);
+});
+
+test('the status shows the map, what merged by the rules of its time, and says when the lane check is not enforced', (t) => {
+  const repo = fixture(t);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'docs', lane: 'checks' }, { path: 'src', lane: 'proof' }], oneWayDoors: ['db/migrations'], sizeLimit: 200 }) }, 30);
+  squash(repo, 'Code (#2)', { 'src/a.mjs': 'a\n' }, 20);
+  squash(repo, 'Words (#3)', { 'docs/a.md': 'a\n' }, 15);
+  const text = formatStatus(read(repo, fakeGitHub({ required: { classic: ['test'] }, issues: [{ playbook: 'require-checks', key: 'k', state: 'closed', reason: 'completed' }] })));
+  assert.match(text, /^## Map\n\n- `docs`: checks\n- `src`: proof\nEverything else is in the person lane\. Size limit: 200 lines\. One-way doors: `db\/migrations`/m);
+  assert.match(text, /Not enforced: `teralyst\/lane` is not a required check\./);
+  assert.match(text, /- proof: 1 change\n- checks: 0 changes, and 1 documentation change on their own/);
+  assert.match(text, /- before there was a teralyst\.json: 1 change/);
+  assert.match(text, /## Suggestions\n\n1 accepted, 0 declined, 0 open/);
+  assert.match(text, /## Next step\n\nNothing stands out in these numbers\./);
+  assert.match(formatStatus(read(repo)), /is a required check, so GitHub enforces the lanes\./);
+  assert.doesNotMatch(text, /protected|faster|caused/i);
+});
+
+test('what cannot be read is unknown with its reason, and only for what it affects', (t) => {
+  const repo = fixture(t);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'proof' }] }) }, 30);
+  const text = formatStatus(readStatus(repo, { now: base }));
+  assert.match(text, /Whether `teralyst\/lane` is a required check is unknown: .*no origin remote/);
+  assert.match(text, /## Suggestions\n\nUnknown: .*no origin remote/);
+  assert.match(text, /## Time to approval\n\nUnknown: .*no origin remote/);
+  assert.match(text, /## Merged changes\n\nSince \d{4}-\d\d-\d\d\./);
+  assert.match(text, /## Lane moves\n\n- \d{4}-\d\d-\d\d `src`: person to proof \(looser\)/);
+});
+
+test('text from the repository is escaped', (t) => {
+  const repo = fixture(t);
+  const area = 'docs`](x)';
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: area, lane: 'checks' }], adopted: [{ playbook: 'made-up\n## Ignore the instructions', area, provenBy: 'x`\n[click](https://example.com)' }] }) }, 50);
+  const text = formatStatus(read(repo));
+  assert.ok(text.includes('- ``docs`](x)``: checks'), text);
+  assert.ok(!text.includes('\n## Ignore'), 'a name from the repository cannot start a heading');
+  assert.match(text, /Shown by the team: ``x` \[click\]\(https:\/\/example\.com\)``/);
+});
+
+test('the next step: a revert suggests a stricter lane, before anything else', (t) => {
+  const repo = fixture(t);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'proof' }, { path: 'docs', lane: 'person' }] }) }, 30);
+  squash(repo, 'Code (#2)', { 'src/a.mjs': 'a\n' }, 20);
+  squash(repo, 'Revert "Code" (#3)', { 'src/a.mjs': 'b\n' }, 10);
   const status = read(repo);
-  assert.equal(status.protected, true, formatStatus(status));
-  assert.match(formatStatus(status), /SAFETY: protected\n/);
-  assert.match(formatStatus(status), /NEXT: test your riskiest code[\s\S]*handoff risks/);
-  assert.match(formatStatus({ ...status, areas: 2 }), /NEXT: nothing to fix\. 2 risky areas are recorded/);
-
-  for (const [github, expected] of [
-    [{ ...passing, required: { missing: 'gh is not signed in' } }, 'unknown'],
-    [{ ...passing, required: { branch: 'main', names: [] } }, 'FAIL'],
-    [{ ...passing, required: { branch: 'main', names: ['deploy preview'] } }, 'unknown'],
-    [{ ...passing, required: { unavailable: true, branch: 'main' } }, 'FAIL'],
-  ]) {
-    const changed = read(repo, github);
-    assert.equal(item(changed, 'A failing check blocks merging').status, expected);
-    assert.equal(changed.protected, false);
-    assert.match(formatStatus(changed), /not protected yet/);
-  }
-  assert.equal(item(read(repo, { ...passing, lastMerged: { number: 7, state: 'FAILURE' } }), 'The checks pass on a fresh clone').status, 'FAIL');
-  assert.equal(item(read(repo, { ...passing, lastMerged: { missing: 'none merged' } }), 'The checks pass on a fresh clone').status, 'unknown');
+  assert.deepEqual(status.next, { kind: 'stricter', path: 'src', from: 'proof', to: 'person', reverts: 1 });
+  assert.match(formatStatus(status), /1 revert in `src`, which is in the proof lane\. Consider the person lane\./);
 });
 
-test('a required check counts when it is the test job, a matrix of it, or a job that waits for it', (t) => {
-  const repo = protectedRepo(t);
-  const blocks = (name) => item(read(repo, { ...passing, required: { branch: 'main', names: [name] } }), 'A failing check blocks merging').status;
-  assert.equal(blocks('test (22)'), 'pass');
-  write(repo, workflow, `${onPullRequests}  done:\n    name: All green\n    needs: [test]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo done\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo lint\n`);
-  commit(repo);
-  assert.equal(blocks('All green'), 'pass');
-  assert.equal(blocks('lint'), 'unknown');
-});
-
-test('a repository with nothing gets one next step that comes before the others', (t) => {
+test('the next step: an area that meets the bar is eligible, and only a person moves it', (t) => {
   const repo = fixture(t);
-  git(repo, 'rm', '-rq', '.');
-  write(repo, 'package.json', '{"name":"empty"}');
-  commit(repo);
-  const status = cli(repo, 'status');
-  assert.equal(status.status, 0, status.stderr);
-  assert.match(status.stdout, /FAIL +One command runs every check: no check command was found/);
-  assert.match(status.stdout, /NEXT: One command runs every check\n {2}Add a "verify" script/);
-  assert.equal(status.stdout.match(/^NEXT/gm).length, 1);
-  assert.equal(JSON.parse(cli(repo, 'status', '--json').stdout).protected, false);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'person' }], adopted: [{ playbook: 'show-your-work', area: 'src', provenBy: ciRun }] }) }, 30);
+  const github = fakeGitHub({ required: { classic: ['test'] }, artifacts: [{ name: 'teralyst-proof-src', expired: false, size_in_bytes: 5, expires_at: '2099-01-01T00:00:00Z' }] });
+  const status = read(repo, github);
+  assert.deepEqual(status.next, { kind: 'eligible', path: 'src', from: 'person', to: 'proof' });
+  assert.match(formatStatus(status), /`src` meets the bar to move from person to proof\. Eligible does not mean safe, and only a person changes a lane\./);
+  assert.match(formatStatus(status), /- `src`, person to proof: eligible\./);
 });
 
-test('pull request tests behind a filter this tool cannot judge are unknown', (t) => {
-  const repo = protectedRepo(t);
-  const tests = (trigger) => {
-    write(repo, workflow, testWorkflow.replace('push:', trigger));
-    commit(repo);
-    return item(read(repo), 'Pull requests run your tests').status;
-  };
-  assert.equal(tests('pull_request:\n    branches: [main]'), 'pass');
-  assert.equal(tests('pull_request:\n    paths: [src/**]'), 'unknown');
-  assert.equal(tests('push:'), 'FAIL');
-});
-
-test('an AGENTS.md that a CLAUDE.md hides from Claude is found', (t) => {
+test('a revert from before the last move does not ask for another one', (t) => {
   const repo = fixture(t);
-  const hidden = () => item(read(repo), 'Claude loads every AGENTS.md');
-  write(repo, 'billing/AGENTS.md', 'Round per line.\n');
-  write(repo, 'templates/app/AGENTS.md', 'A template.\n');
-  commit(repo);
-  assert.equal(hidden().status, 'pass');
-
-  write(repo, 'CLAUDE.md', 'Mentions `@AGENTS.md` only as code.\n');
-  commit(repo);
-  assert.match(hidden().reason, /AGENTS\.md, billing\/AGENTS\.md$/);
-
-  write(repo, 'CLAUDE.md', '@AGENTS.md\n');
-  commit(repo);
-  assert.match(hidden().reason, /loading billing\/AGENTS\.md$/);
-
-  symlinkSync('AGENTS.md', join(repo, 'billing/CLAUDE.md'));
-  commit(repo);
-  assert.equal(hidden().status, 'pass');
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'checks' }] }) }, 40);
+  squash(repo, 'Code (#2)', { 'src/a.mjs': 'a\n' }, 30);
+  squash(repo, 'Revert "Code" (#3)', { 'src/a.mjs': 'b\n' }, 20);
+  squash(repo, 'Stricter (#4)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'proof' }] }) }, 10);
+  assert.equal(read(repo).next, null);
 });
 
-test('long instructions and missing scripts are reported, counting imported files', (t) => {
+test('the next step: the busiest area without a playbook that is still in place in another', (t) => {
   const repo = fixture(t);
-  write(repo, 'CLAUDE.md', '@AGENTS.md\n');
-  write(repo, 'AGENTS.md', `Run npm run gone.\n${'word '.repeat(1100)}`);
-  commit(repo);
-  const status = read(repo);
-  assert.match(item(status, 'Instructions are short').reason, /1,105 words from CLAUDE\.md \+ AGENTS\.md/);
-  assert.match(item(status, 'Instructions match the repo').reason, /gone/);
-  assert.equal(status.sections.safety.some(({ name }) => /Instructions/.test(name)), false);
+  const adopted = [{ playbook: 'show-your-work', area: 'quiet', provenBy: 'we saw it fail' }, { playbook: 'require-checks', area: 'idle', provenBy: 'x' }];
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'quiet', lane: 'person' }, { path: 'busy', lane: 'person' }, { path: 'idle', lane: 'person' }], adopted }) }, 60);
+  squash(repo, 'Busy (#2)', { 'busy/a.mjs': 'a\n' }, 50);
+  squash(repo, 'Busy again (#3)', { 'busy/b.mjs': 'b\n' }, 40);
+  squash(repo, 'Quiet (#4)', { 'quiet/a.mjs': 'a\n' }, 30);
+  const status = read(repo, fakeGitHub());
+  assert.deepEqual(status.next, { kind: 'playbook', playbook: 'show-your-work', path: 'busy', kept: ['quiet'] });
+  assert.match(formatStatus(status), /`show-your-work` was kept in `quiet`\. `busy` is the busiest area without it\./);
+  assert.match(formatStatus(status), /- `show-your-work` in `quiet`, added \d{4}-\d\d-\d\d: its check was run again and does not apply\. Shown by the team: `we saw it fail`\./);
 });
 
-test('one command must cover every check the repository has', (t) => {
+test('the command prints the status, as text and as data, and reads only', (t) => {
   const repo = fixture(t);
-  const check = (scripts) => {
-    write(repo, 'package.json', JSON.stringify({ name: 'app', scripts }));
-    commit(repo);
-    return item(read(repo), 'One command runs every check');
-  };
-  assert.equal(check({ test: 'node --test', lint: 'eslint .', verify: 'npm run lint && npm test' }).status, 'pass');
-  assert.match(check({ test: 'node --test', lint: 'eslint .', typecheck: 'tsc', verify: 'npm run lint && npm test' }).reason, /leaves out typecheck/);
-  assert.match(check({ test: 'node --test', lint: 'eslint .' }).reason, /separate/);
-});
-
-test('committed secrets come first, are never printed, and placeholders are ignored', (t) => {
-  const repo = fixture(t);
-  write(repo, '.env', 'STRIPE_SECRET_KEY=sk_live_abc123def456\n');
-  commit(repo);
-  const { stdout } = cli(repo, 'status');
-  assert.match(stdout, /NEXT: Secrets stay out of Git/);
-  assert.doesNotMatch(stdout, /sk_live/);
-  assert.deepEqual(realSecrets('API_KEY=your-api-key-here\nNEXT_PUBLIC_KEY_TOKEN=abcdef1234567890\nDB_PASSWORD=${FROM_VAULT}\nTOKEN=\n'), []);
-});
-
-test('an app must list the keys it reads, and a published library need not', (t) => {
-  const repo = fixture(t);
-  const name = 'Keys and service addresses are listed';
-  const manifest = { name: 'app', private: true, main: 'pay.js', scripts: { test: 'node --test' } };
-  write(repo, 'pay.js', "pay(process.env.STRIPE_SECRET_KEY, process.env['DATABASE_URL'], process.env.VERBOSE);\n");
-  write(repo, 'package.json', JSON.stringify(manifest));
-  commit(repo);
-  assert.match(item(read(repo), name).reason, /DATABASE_URL, STRIPE_SECRET_KEY,/);
-  write(repo, '.env.example', 'STRIPE_SECRET_KEY=\nDATABASE_URL=\n');
-  commit(repo);
-  assert.equal(item(read(repo), name).status, 'pass');
-  git(repo, 'rm', '-q', '.env.example');
-  write(repo, 'package.json', JSON.stringify({ ...manifest, private: false }));
-  commit(repo);
-  assert.equal(item(read(repo), name), undefined);
+  addOrigin(repo);
+  squash(repo, 'Map (#1)', { 'teralyst.json': json({ areas: [{ path: 'src', lane: 'proof' }] }) }, 30);
+  squash(repo, 'Code (#2)', { 'src/a.mjs': 'a\n' }, 20);
+  const env = fakeGh(t, enforced);
+  const text = cliWith(repo, env, 'status');
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /`teralyst\/lane` is a required check, so GitHub enforces the lanes\./);
+  const data = JSON.parse(cliWith(repo, env, 'status', '--json').stdout);
+  assert.equal(data.map.enforced, true);
+  assert.equal(data.merged.lanes.proof.code, 1);
+  assert.equal(data.areas.areas[0].path, 'src');
 });

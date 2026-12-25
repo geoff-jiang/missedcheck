@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
-import { check, maxLines, pointsAt } from '../../examples/check-instructions.mjs';
+import { check, isManifest, maxLines, packagesOf, pointsAt } from '../../examples/check-instructions.mjs';
 import { instructionFile, otherCi } from '../audit.mjs';
 import { example } from '../examples.mjs';
 import { isOwn } from '../facts.mjs';
@@ -25,18 +25,19 @@ export default {
     const instructions = source.files.filter((path) => instructionFile.test(path) && isOwn(path));
     if (!instructions.length) return { applies: false, because: 'the repository has no AGENTS.md, CLAUDE.md or rules file' };
 
-    const { packages } = facts;
+    const { packages } = facts; // The root and its workspaces. One of these that cannot be read leaves the answer open.
     const hasManifest = source.files.includes('package.json');
     if (hasManifest && (packages.missing || packages.some(({ manifest }) => manifest.missing))) {
       return { unknown: `a package.json could not be read, so it is not known which scripts exist: ${packages.missing ?? packages.find(({ manifest }) => manifest.missing).manifest.missing}` };
     }
-    const texts = source.readAll(instructions);
+    const texts = source.readAll([...instructions, ...source.files.filter(isManifest)]);
+    const manifests = packagesOf(source.files, (path) => texts.get(path));
     const unread = instructions.find((path) => !texts.has(path));
     if (unread) return { unknown: `${code(unread)} could not be read` };
     const read = (path) => texts.get(path) ?? source.read(path);
-    const { references, dead, long } = check({ root: source.root, files: source.files, instructions, read, packages: hasManifest ? packages : [] });
+    const { references, dead, long } = check({ root: source.root, files: source.files, instructions, read, packages: manifests });
     if (!dead.length && !long.length) {
-      return { applies: false, because: `every path and script the instruction files name exists, and no root file is over ${maxLines} lines` };
+      return { applies: false, because: `every path ${manifests.length ? 'and script ' : ''}the instruction files name exists${manifests.length ? '' : ' (there is no package.json to compare scripts with)'}, and no root file is over ${maxLines} lines` };
     }
 
     const { workflows } = facts;

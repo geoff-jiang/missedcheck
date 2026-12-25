@@ -163,12 +163,12 @@ test('when a setup exists, the reason says whether a workflow runs it, and the a
 test('what cannot be read is unknown, never a suggestion', (t) => {
   const services = { 'docker-compose.yml': compose({ db: postgres }) };
   assert.match(detect(repoWith(t, { ...services, 'package.json': '{ not json' })).unknown, /package\.json could not be parsed/);
-  assert.match(detect(repoWith(t, { ...services, '.devcontainer/devcontainer.json': '{ "image": ' })).unknown, /devcontainer\.json could not be parsed, so it is not known whether a setup already exists/);
+  assert.match(detect(repoWith(t, { ...services, '.devcontainer/devcontainer.json': '{ "image": ' })).unknown, /devcontainer\.json` could not be parsed, so it is not known whether a setup already exists/);
   assert.match(detect(repoWith(t, { ...services, '.claude/settings.json': 'nope' })).unknown, /settings\.json could not be parsed/);
-  assert.match(detect(repoWith(t, { 'docker-compose.yml': 'services: [' })).unknown, /docker-compose\.yml could not be parsed, so it is not known whether the app needs services/);
+  assert.match(detect(repoWith(t, { 'docker-compose.yml': 'services: [' })).unknown, /docker-compose\.yml` could not be parsed, so it is not known whether the app needs services/);
   assert.equal(detect(repoWith(t, { 'docker-compose.yml': 'services: [', '.env.example': envFile(10) })).applies, true);
   const workspace = repoWith(t, { 'package.json': manifest({ workspaces: ['packages/*'] }), 'packages/a/package.json': '{' });
-  assert.match(detect(workspace).unknown, /packages\/a\/package\.json could not be parsed/);
+  assert.match(detect(workspace).unknown, /packages\/a\/package\.json` could not be parsed/);
 });
 
 test('a repository without package.json is read from its compose file and env example', (t) => {
@@ -244,7 +244,7 @@ test('the doctor lists every name the env file lacks in one message, with a fix,
   writeFileSync(join(dir, '.env'), 'DATABASE_URL=postgres://user:hunter2secret@localhost/app\n');
   const doctor = run(dir, 'bash', ['scripts/setup', 'doctor'], undefined, { PATH: `${join(dir, 'bin')}:${process.env.PATH}` });
   assert.equal(doctor.status, 1);
-  assert.match(doctor.stdout, /PROBLEM: \.env has no value for: A_KEY B_KEY\s*\n  FIX: add each name to \.env/);
+  assert.match(doctor.stdout, /PROBLEM: \.env does not name: A_KEY B_KEY\s*\n  FIX: add each name to \.env/);
   assert.doesNotMatch(doctor.stdout + doctor.stderr, /hunter2secret/);
 });
 

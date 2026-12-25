@@ -1,7 +1,7 @@
 {
   "name": "teralyst",
   "version": "0.1.0",
-  "description": "Find gaps in how a repo checks its changes, and print small patches to close them",
+  "description": "Watch how a repo checks its changes, suggest one improvement at a time, and keep the ones that are proven. Your own coding agent does the work.",
   "keywords": [
     "ci",
     "github-actions",

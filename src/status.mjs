@@ -1,311 +1,145 @@
-import { posix } from 'node:path';
-import { audit, git, instructionFile, localChecks, missingScripts, openRevision, otherCi, packageManagerOf, readPackage } from './audit.mjs';
-import { testWorkflow } from './create.mjs';
-import { choicesPath, findNew, readChoices } from './choices.mjs';
-import { readRequired } from './github.mjs';
-import { gh, gitHubRepository, openGitHub } from './history.mjs';
-import { availableCommands, command as self } from './hook.mjs';
-import { scriptsReachedBy } from './workflow.mjs';
+import { readFacts } from './facts.mjs';
+import { approvalTime, areaStats, currentRules, eligibility, laneMap, laneMoves, mergedChanges, stillInPlace, suggestions } from './measures.mjs';
+import { code, npxNote, plain } from './markdown.mjs';
 
-const pass = (name, reason) => ({ status: 'pass', name, reason });
-const fail = (name, reason, fix) => ({ status: 'FAIL', name, reason, fix });
-const unknown = (name, reason, fix) => ({ status: 'unknown', name, reason, fix });
-const some = (names, limit = 6) => names.slice(0, limit).join(', ') + (names.length > limit ? ` and ${names.length - limit} more` : '');
+// `teralyst status`: where a team stands, from Git, GitHub and teralyst.json. It only reads, and a fact that cannot be read is unknown, with the reason.
+//   readStatus(directory, { ref, github, now }) -> { revision, map, merged, areas, moves, suggestions, adopted, approval, eligibility, next, seconds }, which is also what --json prints
+//   formatStatus(status)                        -> text for people, with everything from the repository and GitHub escaped
+// The numbers come from src/measures.mjs. Nothing here says that a playbook caused a change: it shows what happened, and what a person may decide.
 
-const lastMergedQuery = `query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    defaultBranchRef { name }
-    pullRequests(last: 1, states: MERGED) { nodes { number commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } }
-  }
-}`;
+// Playbooks a team carries out one area at a time. The others cover the whole repository at once.
+export const perArea = new Set(['show-your-work', 'no-new-any']);
+const stricter = { checks: 'proof', proof: 'person' };
 
-// What only GitHub knows. Each part is { missing } when it cannot be read.
-export function readGitHub(root) {
-  let repository;
-  let branch;
-  let lastMerged;
-  try {
-    repository = gitHubRepository(root);
-    const { defaultBranchRef, pullRequests } = openGitHub(root)(lastMergedQuery);
-    branch = defaultBranchRef.name;
-    const [latest] = pullRequests.nodes;
-    lastMerged = latest ? { number: latest.number, state: latest.commits.nodes[0]?.commit.statusCheckRollup?.state } : { missing: 'no pull request has been merged yet' };
-  } catch (error) {
-    return { required: { missing: error.message }, lastMerged: { missing: error.message } };
+// One step only. A revert in an area suggests a stricter lane; then an area that meets the bar; then the busiest area without a playbook that is still in place in another area after 30 days.
+function nextStep({ map, areas, moves, adopted, eligibility: bars }) {
+  if (!map.rules || map.rules.missing || areas.missing) return null;
+  // A revert from before the last move was already answered by that move.
+  const reverted = areas.areas.filter(({ path, lastRevert, lane }) => stricter[lane] && lastRevert > (moves.since?.[path] ?? 0)).sort((a, b) => b.reverts - a.reverts)[0];
+  if (reverted) return { kind: 'stricter', path: reverted.path, from: reverted.lane, to: stricter[reverted.lane], reverts: reverted.reverts };
+  const ready = areas.areas.find(({ path }) => bars.find?.((bar) => bar.path === path)?.eligible === true);
+  if (ready) return { kind: 'eligible', path: ready.path, from: ready.lane, to: bars.find((bar) => bar.path === ready.path).to };
+  const kept = new Map();
+  for (const { playbook, area, status } of adopted.entries ?? []) if (status === 'in-place' && perArea.has(playbook)) kept.set(playbook, [...(kept.get(playbook) ?? []), area]);
+  for (const { path } of areas.areas) {
+    const playbook = [...kept].sort((a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1)).find(([, owners]) => !owners.includes(path) && owners.length > 0)?.[0];
+    if (playbook) return { kind: 'playbook', playbook, path, kept: kept.get(playbook) };
   }
-  try {
-    return { required: readRequired(gh, repository, branch), lastMerged };
-  } catch (error) {
-    return { required: { missing: error.message }, lastMerged };
-  }
+  return null;
 }
 
-function finishHook({ files, read }, { hookRecommendations }) {
-  const name = 'Claude runs your checks before finishing';
-  const fix = hookRecommendations.run ? `${hookRecommendations.run} > hook.patch` : 'Add a check first, such as a "test" script in package.json.';
-  if (!files.includes('.claude/settings.json')) return fail(name, 'no finish hook is committed', fix);
-  let settings;
-  try {
-    settings = JSON.parse(read('.claude/settings.json'));
-  } catch {
-    return fail(name, '.claude/settings.json is not valid JSON', 'Fix .claude/settings.json.');
-  }
-  if (settings.disableAllHooks) return fail(name, '.claude/settings.json turns all hooks off', 'Remove "disableAllHooks" from .claude/settings.json.');
-  const commands = [settings.hooks?.Stop ?? []].flat().flatMap((group) => group?.hooks ?? []).map(({ command }) => command ?? '');
-  if (commands.some((command) => command.includes('.claude/hooks/teralyst.mjs'))) {
-    return files.includes('.claude/hooks/teralyst.mjs') ? pass(name, 'the teralyst hook is installed')
-      : fail(name, 'the settings point to a hook script that is not committed', fix);
-  }
-  return commands.length ? unknown(name, 'another finish hook exists, and this tool cannot tell whether it blocks', 'Make a check fail, ask Claude to finish, and see whether it is sent back.')
-    : fail(name, 'no finish hook is committed', fix);
-}
-
-function pullRequestTests({ files }, { workflows, package: { testScripts }, patchCandidates }) {
-  const name = 'Pull requests run your tests';
-  const present = workflows.filter(({ status }) => status === 'present');
-  const certain = present.find(({ uncertain, reasons }) => !uncertain && !reasons.length);
-  if (certain) return pass(name, certain.path);
-  if (present.length) return unknown(name, `in ${present[0].path}, ${present[0].reasons.join('; ')}`, `Check that ${present[0].path} tests every pull request you expect.`);
-  const outside = files.find((path) => otherCi.test(path));
-  if (outside) return unknown(name, `${outside} may run them, and this tool only reads GitHub Actions`, 'Open a recent pull request and check that tests ran.');
-  const unread = workflows.find(({ status, events }) => status === 'unknown' && events.includes('pull_request'));
-  if (unread) return unknown(name, `cannot tell what ${unread.unreadCommands[0]} runs in ${unread.path}`, `Check that ${unread.path} runs your tests.`);
-  if (!testScripts.length) return fail(name, 'package.json has no test script', 'Add a first test and a "test" script.');
-  const pushed = workflows.find(({ status, testsEveryBranch }) => testsEveryBranch && ['candidate', 'unclear'].includes(status));
-  const existing = workflows.find(({ status }) => ['candidate', 'unclear'].includes(status));
-  const command = patchCandidates.length === 1 ? `${self} patch > ci.patch`
-    : existing ? `${self} patch --workflow ${existing.path} > ci.patch` : `${self} patch --create > ci.patch`;
-  return fail(name, pushed ? `${pushed.path} tests every push, but not pull requests from forks` : 'no workflow does', command);
-}
-
-function mergeBlocking({ required }, tests, { workflows }) {
-  const name = 'A failing check blocks merging';
-  if (required.missing) return unknown(name, required.missing, 'Sign in with "gh auth login", then run this again.');
-  if (required.unavailable) return fail(name, 'this GitHub plan does not offer it for private repositories', 'Make the repository public, upgrade the plan, or agree never to merge a failing pull request.');
-  const jobs = workflows.filter(({ status }) => status === 'present').flatMap(({ testJobNames }) => testJobNames ?? []);
-  const matches = (check) => jobs.some((job) => check === job || check.startsWith(`${job} (`) || (job.includes('${{') && job.split('${{')[0].trim() && check.startsWith(job.split('${{')[0])));
-  const matched = required.names.find(matches);
-  if (matched) return pass(name, `"${matched}" is required on ${required.branch}`);
-  if (required.names.length) return unknown(name, `${required.branch} requires ${some(required.names)}, and this tool cannot tell whether that includes your tests`, 'Check that one of the required checks runs your tests.');
-  return fail(name, `${required.branch} requires no checks`, tests.status === 'FAIL' ? 'Make pull requests run your tests first.' : 'Require the test check for the default branch, in the repository settings under Rules.');
-}
-
-function freshClone({ lastMerged }, tests) {
-  const name = 'The checks pass on a fresh clone';
-  if (tests.status !== 'pass') return unknown(name, 'pull requests are not known to run them', 'Make pull requests run your tests first.');
-  if (lastMerged.missing) return unknown(name, lastMerged.missing, 'Open a pull request and check that it passes.');
-  if (lastMerged.state === 'SUCCESS') return pass(name, `they passed on GitHub in the last merged pull request, #${lastMerged.number}`);
-  return ['FAILURE', 'ERROR'].includes(lastMerged.state) ? fail(name, `a check failed on the last merged pull request, #${lastMerged.number}`, `Find out why pull request #${lastMerged.number} failed.`)
-    : unknown(name, `no finished checks were found on the last merged pull request, #${lastMerged.number}`, 'Open a pull request and check that it passes.');
-}
-
-function safety(source, report, github) {
-  const tests = pullRequestTests(source, report);
-  const items = [finishHook(source, report), tests];
-  if (tests.status !== 'FAIL') {
-    const name = 'Pull requests run your other checks';
-    const { skippedChecks, skippedChecksKnown } = report;
-    if (!skippedChecksKnown) items.push(unknown(name, 'part of a workflow cannot be read', 'Check that lint, type and format checks run on pull requests.'));
-    else if (skippedChecks.length) items.push(fail(name, `they skip ${skippedChecks.join(', ')}`, `${self} patch --create ${skippedChecks.map((script) => `--run ${script}`).join(' ')} > checks.patch`));
-    else items.push(pass(name, 'no lint, type or format script is skipped'));
-  }
-  return [...items, freshClone(github, tests), mergeBlocking(github, tests, report)];
-}
-
-// Copies used as data, not instructions for this repository.
-export const sample = /(?:^|\/)(?:node_modules|vendor|fixtures?|__fixtures__|__tests__|tests?|templates?|examples?)\//;
-const claudeFile = /(?:^|\/)CLAUDE\.md$/;
-const agentsFile = /(?:^|\/)AGENTS\.md$/;
-
-export function readInstructions({ files, read }) {
-  const known = new Set(files);
-  const texts = new Map();
-  const text = (path) => {
-    if (!texts.has(path)) texts.set(path, read(path));
-    return texts.get(path);
+export function readStatus(directory, { ref = 'HEAD', github, now } = {}) {
+  const facts = readFacts(directory, { ref, github });
+  const options = { now };
+  const rules = currentRules(facts);
+  // Without a readable teralyst.json there is no map to measure, and `start` is where one is made. GitHub is not asked.
+  if (!rules || rules.missing) return { revision: facts.source.revision, map: { rules, enforced: undefined }, next: null };
+  const seconds = {};
+  const timed = (name, measure) => {
+    const started = Date.now();
+    const result = measure(facts, options);
+    seconds[name] = Math.round((Date.now() - started) / 100) / 10;
+    return result;
   };
-  const imports = (path) => {
-    const near = (target) => posix.normalize(posix.join(posix.dirname(path), target));
-    // Git stores a symbolic link as the path it points to.
-    if (known.has(near(text(path).trim()))) return [near(text(path).trim())];
-    const prose = text(path).replace(/```[\s\S]*?```|`[^`\n]*`/g, '');
-    return [...prose.matchAll(/(?:^|\s)@([\w./-]+)/g)].map(([, target]) => near(target.replace(/\.$/, ''))).filter((target) => known.has(target));
+  const map = timed('required checks', laneMap);
+  const status = { revision: facts.source.revision, map };
+  const result = {
+    ...status,
+    merged: timed('merged changes', mergedChanges),
+    areas: timed('areas and rework', areaStats),
+    moves: timed('lane moves', laneMoves),
+    suggestions: timed('suggestions', suggestions),
+    adopted: timed('improvements after 30 days', stillInPlace),
+    approval: timed('time to approval', approvalTime),
+    eligibility: timed('what each area needs', eligibility),
   };
-  const loaded = (path, seen = new Set()) => {
-    if (seen.has(path)) return seen;
-    seen.add(path);
-    for (const target of imports(path)) loaded(target, seen);
-    return seen;
-  };
-  const all = files.filter((path) => instructionFile.test(path) && !sample.test(path));
-  const claude = all.filter((path) => claudeFile.test(path));
-  const rootClaude = claude.filter((path) => path === 'CLAUDE.md' || path === '.claude/CLAUDE.md');
-  const imported = new Set(claude.flatMap((path) => [...loaded(path)]));
-  const rootFiles = [...new Set((rootClaude.length ? rootClaude : all.filter((path) => path === 'AGENTS.md')).flatMap((path) => [...loaded(path)]))];
-  // Seen in a live session: see docs/evidence/instruction-loading.md.
-  const neverLoaded = all.filter((path) => agentsFile.test(path) && !imported.has(path)
-    && (rootClaude.length || claude.includes(path.replace(/AGENTS\.md$/, 'CLAUDE.md'))));
-  return { all, rootFiles, neverLoaded, words: rootFiles.flatMap((path) => text(path).split(/\s+/).filter(Boolean)).length };
+  return { ...result, next: nextStep(result), seconds };
 }
 
-// shortcut: one fixed limit, revisit when real repositories show where agents start to miss rules
-const tooManyWords = 1000;
+const date = (ms) => new Date(ms).toISOString().slice(0, 10);
+const unknown = (fact) => `Unknown: ${fact.missing}.`;
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const hours = (ms) => (ms < 48 * 36e5 ? `${Number((ms / 36e5).toFixed(1))} hours` : `${Number((ms / 864e5).toFixed(1))} days`);
+const shownBy = ({ proven, provenBy }) => (proven === 'ci' ? `Links to an Actions run: ${code(provenBy)}` : `Shown by the team: ${code(provenBy)}`);
 
-function instructions(source, scripts, workspace) {
-  const { all, rootFiles, neverLoaded, words } = readInstructions(source);
-  if (!all.length) return [fail('Agents are told how to check their work', 'there is no AGENTS.md or CLAUDE.md', 'Add a short AGENTS.md with the check command and any unusual rules.')];
-  const items = [];
-  const files = rootFiles.join(' + ');
-  if (words) {
-    items.push(words > tooManyWords
-      ? fail('Instructions are short', `every session loads ${words.toLocaleString('en-US')} words from ${files}`, 'Shorten the root instructions. Aim for under 300 words.')
-      : pass('Instructions are short', `every session loads ${words} words from ${files}`));
-  }
-  if (!workspace) {
-    const missing = [...new Set(all.filter((path) => !path.includes('/')).flatMap((path) => missingScripts(source.read(path), scripts)))];
-    items.push(missing.length ? fail('Instructions match the repo', `they mention scripts that do not exist: ${some(missing)}`, `Correct or remove these scripts in the instructions: ${missing.join(', ')}.`)
-      : pass('Instructions match the repo', 'every package script they mention exists'));
-  }
-  if (all.some((path) => agentsFile.test(path))) {
-    items.push(neverLoaded.length ? fail('Claude loads every AGENTS.md', `a CLAUDE.md stops it loading ${some(neverLoaded, 3)}`, `Next to each one, add a CLAUDE.md that contains "@AGENTS.md": ${some(neverLoaded, 20)}.`)
-      : pass('Claude loads every AGENTS.md', 'no CLAUDE.md hides one'));
-  }
-  return items;
-}
-
-function oneCommand(source, manifest, { hookRecommendations: { finish: [best] } }) {
-  const name = 'One command runs every check';
-  if (!best) return fail(name, 'no check command was found', 'Add a "verify" script that runs your types, lint, format and tests.');
-  const { scripts } = manifest;
-  if (best.commands.length > 1) return fail(name, `they are separate: ${best.commands.join(', ')}`, `Add a "verify" script that runs ${best.commands.join(' && ')}.`);
-  const [command] = best.commands;
-  const found = availableCommands(source, scripts, packageManagerOf(source, manifest)).find((option) => option.command === command);
-  const text = found.recipe ?? [command, ...[...scriptsReachedBy(command, scripts)].flatMap((script) => [script, scripts[script]])].join('\n');
-  const left = localChecks.filter(({ names, covers }) => names.some((script) => scripts[script]) && !covers.test(text)).map(({ names }) => names.find((script) => scripts[script]));
-  if (!left.length) return pass(name, command);
-  return found.recipe ? unknown(name, `cannot tell whether ${command} includes ${left.join(', ')}`, `Check that ${command} runs ${left.join(', ')}.`)
-    : fail(name, `${command} leaves out ${left.join(', ')}`, `Make one command run ${command} and ${left.join(', ')}.`);
-}
-
-// Names that point to an account or service, so the project cannot fully run without them.
-const service = /(?:KEY|SECRET|TOKEN|PASSWORD|DSN|_UR[IL])$|DATABASE/;
-const provided = /^(?:ACTIONS_|GITHUB_|VERCEL_|npm_)|(?:DEBUG|PREVIEW)/;
-const notApp = /(?:^|\/)(?:\.?legacy|deprecated|archived?|node_modules|tests?|__tests__|e2e|scripts?|bench\w*|fixtures?|examples?|docs?|dist|build|vendor)\/|\.(?:test|spec|config)\.|\.min\.js$/;
-const codeFiles = ['js', 'cjs', 'mjs', 'jsx', 'ts', 'cts', 'mts', 'tsx', 'vue', 'svelte', 'astro'].map((extension) => `*.${extension}`);
-const envSample = /(?:^|\/)\.env\.(?:example|sample|template|dist)$|(?:^|\/)\.env-(?:example|sample)$|(?:^|\/)(?:example|sample)\.env$/;
-const envFile = /(?:^|\/)\.env(?:\.[\w-]+)?$/;
-const secretLine = /^\s*(?:export\s+)?(\w*(?:SECRET|TOKEN|PASSWORD|PRIVATE|API_?KEY)\w*)\s*=\s*["']?([^\s"'#]{12,})/gmi;
-const placeholder = /your|example|change|replace|placeholder|dummy|secret_?here|xxx|\*\*\*|[<${]|^(.)\1+$/i;
-
-function serviceVariables({ root, revision }) {
-  let found;
-  try {
-    found = git(root, 'grep', '-IoE', '(process|import\\.meta)\\.env(\\.|\\[.)[A-Z][A-Z0-9_]*', revision, '--', ...codeFiles);
-  } catch {
-    return [];
-  }
-  const names = found.split('\n').filter(Boolean).map((entry) => entry.slice(revision.length + 1).split(':'))
-    .filter(([path]) => !notApp.test(path)).map(([, match]) => match.match(/[A-Z][A-Z0-9_]*$/)[0]);
-  return [...new Set(names)].filter((name) => service.test(name) && !provided.test(name)).sort();
-}
-
-export const realSecrets = (text) => [...text.matchAll(secretLine)]
-  .filter(([, key, value]) => !/PUBLIC|PUBLISHABLE/i.test(key) && !placeholder.test(value)).map(([, key]) => key);
-
-function secrets({ files, read }, usesServices) {
-  const name = 'Secrets stay out of Git';
-  const leaked = files.filter((path) => envFile.test(path) && !envSample.test(path) && !sample.test(path) && realSecrets(read(path)).length);
-  if (leaked.length) return fail(name, `${some(leaked)} looks like it holds a real secret`, `Ask the owner to replace the secrets in ${some(leaked)}, then remove the file from Git. Removing it alone is not enough, because it stays in the history.`);
-  const ignored = files.includes('.gitignore') && /^\/?(?:\*\*\/)?(?:\.env(?:\*|\.\*)?|\*\.env)\s*$/m.test(read('.gitignore'));
-  if (ignored) return pass(name, '.gitignore covers .env');
-  return usesServices ? fail(name, '.gitignore does not cover .env', 'Add ".env" to .gitignore.') : pass(name, 'no committed secrets were found');
-}
-
-function repeatable(source, manifest) {
-  const { files, read } = source;
-  const items = [];
-  let locked = true;
-  let installs;
-  try {
-    // The workflow writer already knows when a fresh install would not be repeatable.
-    installs = testWorkflow(source, manifest).match(/run: (npm ci|\w+ install --\S+)/)?.[1];
-    items.push(pass('Dependencies are locked', installs ? 'a lockfile is committed' : 'there is nothing to install'));
-  } catch (error) {
-    locked = false;
-    items.push(fail('Dependencies are locked', 'a fresh install may get different versions', error.message));
-  }
-  const manager = packageManagerOf(source, manifest);
-  const declaredManager = manifest.packageManager?.split('@')[0];
-  if (declaredManager && declaredManager !== manager) {
-    items.push(fail('One package manager is used', `package.json names ${declaredManager}, but the committed lockfile is for ${manager}`, `Remove "packageManager" from package.json, or set it to the ${manager} version you use. Check what CI and deployment install with first.`));
-  }
-  const nodeFile = ['.nvmrc', '.node-version', '.tool-versions', 'mise.toml', '.mise.toml'].find((path) => files.includes(path));
-  const declared = nodeFile ?? (manifest.volta?.node || manifest.engines?.node || manifest.devEngines?.runtime ? 'package.json' : undefined);
-  items.push(declared ? pass('The Node version is declared', declared) : fail('The Node version is declared', 'no file says which version to use', 'Add a .nvmrc with the version you use, or the current LTS version from nodejs.org.'));
-
-  const guides = files.filter((path) => /^(?:README|CONTRIBUTING|AGENTS|CLAUDE)(?:\.\w+)?$/i.test(path) || /^\.github\/CONTRIBUTING\.md$/i.test(path));
-  const guideText = guides.map(read).join('\n');
-  const setup = availableCommands(source, manifest.scripts, manager).find(({ name }) => /^(?:setup|bootstrap)$/.test(name));
-  if (setup || locked) items.push(pass('Setup is one command', setup?.command ?? installs ?? 'there is nothing to install'));
-
-  const names = serviceVariables(source);
-  const listed = files.filter((path) => envSample.test(path)).map(read).join('\n') + guideText;
-  const unlisted = names.filter((variable) => !new RegExp(`\\b${variable}\\b`).test(listed));
-  const library = !manifest.private && Boolean(manifest.main || manifest.exports || manifest.module || manifest.bin);
-  if (names.length && !library) {
-    items.push(unlisted.length ? fail('Keys and service addresses are listed', `the code reads ${some(unlisted)}, and no example file names ${unlisted.length > 1 ? 'them' : 'it'}`, `Add these names to .env.example, without real values: ${some(unlisted, 20)}.`)
-      : pass('Keys and service addresses are listed', `all ${names.length} are`));
-  }
-  return { items, secrets: secrets(source, names.length > 0 && !library) };
-}
-
-export function readStatus(directory, ref = 'HEAD', askGitHub = readGitHub) {
-  const report = audit(directory, ref);
-  const source = openRevision(directory, report.revision);
-  const choices = readChoices(source);
-  const manifest = readPackage(source);
-  const { items: setup, secrets: secretsItem } = repeatable(source, manifest);
-  const workspace = Boolean(manifest.workspaces) || source.files.includes('pnpm-workspace.yaml');
-  const command = oneCommand(source, manifest, report);
-  const blocking = safety(source, report, askGitHub(source.root));
-  const guidance = instructions(source, manifest.scripts, workspace);
-  const sections = { safety: [command, ...blocking, secretsItem], agents: [...guidance, ...setup] };
-  // A hook or workflow needs a check to run, so that comes first.
-  const all = [secretsItem, command, ...blocking, ...guidance, ...setup];
-  const next = all.find(({ status }) => status === 'FAIL') ?? all.find(({ status }) => status === 'unknown');
-  const isProtected = sections.safety.every(({ status }) => status === 'pass');
-  return { revision: report.revision, protected: isProtected, sections, new: findNew(source, manifest, choices), areas: choices?.areas.length ?? 0, next };
-}
-
-const line = ({ status, name, reason }) => `  ${status.padEnd(8)} ${name}: ${reason}\n`;
-
-function formatNew({ folders, packages, scripts, areas, unreadable }) {
-  const lines = [
-    ...folders.map(({ folder, files, tested }) => `${folder}/ (${files} ${files === 1 ? 'file' : 'files'}, ${tested ? 'has tests' : 'no tests'})`),
-    ...packages.map((path) => `${path} is a new package`),
-    ...(scripts.length ? [`new scripts: ${some(scripts)}`] : []),
-    ...areas.map(({ path, risk, reason }) => `${path}${risk ? ` (${risk})` : ''}: ${reason}`),
-    ...unreadable.map((commit) => `cannot compare with ${commit}, because that commit is not in this checkout`),
+function formatMap({ rules, enforced, advisory }) {
+  if (rules.missing) return [`Unknown: ${plain(rules.missing)}. Until it is fixed, the current rules cannot be shown.`];
+  return [
+    ...(rules.areas.length ? rules.areas.map(({ path, lane }) => `- ${code(path)}: ${lane}`) : ['- No area is listed, so everything is in the person lane.']),
+    `Everything else is in the person lane. Size limit: ${rules.sizeLimit} lines. One-way doors: ${rules.oneWayDoors.length ? rules.oneWayDoors.map(code).join(', ') : 'none listed'}, besides teralyst.json, .github and code owners.`,
+    enforced.missing ? `Whether ${code('teralyst/lane')} is a required check is unknown: ${plain(enforced.missing)}.`
+      : enforced ? `${code('teralyst/lane')} is a required check, so GitHub enforces the lanes.`
+        : `Not enforced: ${code('teralyst/lane')} is not a required check${advisory ? `, and ${plain(advisory)}` : ''}.`,
   ];
-  return `NEW SINCE LAST REVIEW
-${lines.map((text) => `  ${text}\n`).join('')}
-  Paste this to your agent:
-  "Look only at what is new: ${[...folders.map(({ folder }) => folder), ...packages, ...areas.map(({ path }) => path)].join(', ') || 'the changes since the last review'}. Say which
-  parts could lose money, data or access if they broke, and recommend tests for those. Ask me
-  what correct means before writing them. Then set "reviewedAt" in ${choicesPath} to the
-  latest commit on the default branch, and update the risky areas."
-
-`;
 }
 
-export function formatStatus({ revision, protected: isProtected, sections, new: added, areas, next }) {
-  return `Commit ${revision.slice(0, 7)}. Uncommitted changes are not included.
+function formatMerged(merged) {
+  if (merged.missing) return [unknown({ missing: plain(merged.missing) })];
+  const { lanes, direct } = merged;
+  const names = { person: 'person', proof: 'proof', checks: 'checks', norules: 'before there was a teralyst.json', unknown: 'rules that could not be read' };
+  const rows = Object.entries(lanes).filter(([name, { code: made, docs }]) => made + docs > 0 || ['person', 'proof', 'checks'].includes(name))
+    .map(([name, { code: made, docs }]) => `- ${names[name]}: ${count(made, 'change')}${docs ? `, and ${count(docs, 'documentation change')} on their own` : ''}`);
+  return [
+    `Since ${date(merged.since)}. Each change is judged by the ${code('teralyst.json')} that was in force just before it merged.`,
+    ...rows,
+    ...(direct ? [`Not counted: ${count(direct, 'commit')} on the branch without a pull request number.`] : []),
+    ...merged.stopped.map((why) => `Stopped early: ${plain(why)}.`),
+  ];
+}
 
-SAFETY: ${isProtected ? 'protected' : 'not protected yet'}
-${sections.safety.map(line).join('')}
-AGENT-FRIENDLINESS
-${sections.agents.map(line).join('')}
-${added ? formatNew(added) : ''}${next ? `NEXT: ${next.name}\n  ${next.fix.trim()}` : areas ? `NEXT: nothing to fix. ${areas} risky ${areas === 1 ? 'area is' : 'areas are'} recorded in ${choicesPath}.`
-    : `NEXT: test your riskiest code. Give your agent the output of:\n  ${self} handoff risks`}
-`;
+function formatAreas(areas) {
+  if (areas.missing) return [unknown({ missing: plain(areas.missing) })];
+  return [
+    ...areas.areas.map((area) => `- ${code(area.path)}${area.lane ? ` (${area.lane})` : ''}: ${area.merged} merged${area.docs ? `, ${area.docs} of documentation only` : ''}, ${count(area.lines, 'line')}, ${count(area.fixes, 'fix', 'fixes')}, ${count(area.reverts, 'revert')}, ${area.reworked} reworked within 14 days`),
+    ...(areas.reworkMissing ? [`Rework is unknown: ${plain(areas.reworkMissing)}.`] : areas.unread ? [`${count(areas.unread, 'fix', 'fixes')} could not be checked for rework in time.`] : []),
+    ...areas.stopped.map((why) => `Stopped early: ${plain(why)}.`),
+    'Rework means that a later fix changed lines written at most 14 days before it.',
+  ];
+}
+
+function formatEligibility(bars) {
+  if (bars.missing) return [unknown({ missing: plain(bars.missing) })];
+  return bars.filter(({ to }) => to).flatMap(({ path, lane, to, eligible, unmet, unknown: open }) => [
+    `- ${code(path)}, ${lane} to ${to}: ${eligible === true ? 'eligible' : eligible === false ? 'not yet' : 'unknown'}.`,
+    ...unmet.map((text) => `  - Missing: ${text}.`),
+    ...open.map((text) => `  - Unknown: ${text}.`),
+  ]);
+}
+
+function sayNext(next) {
+  if (next.kind === 'stricter') return `${count(next.reverts, 'revert')} in ${code(next.path)}, which is in the ${next.from} lane. Consider the ${next.to} lane.`;
+  if (next.kind === 'eligible') return `${code(next.path)} meets the bar to move from ${next.from} to ${next.to}. Eligible does not mean safe, and only a person changes a lane.`;
+  return `${code(next.playbook)} was kept in ${next.kept.map(code).join(', ')}. ${code(next.path)} is the busiest area without it. ${code('teralyst start')} walks your agent through it.`;
+}
+
+const sections = ({ map, merged, areas, moves, suggestions: advice, adopted, approval, eligibility: bars, next }) => {
+  const out = [['Map', formatMap(map)], ['Merged changes', formatMerged(merged)], ['Areas', formatAreas(areas)]];
+  out.push(['Suggestions', advice.missing ? [unknown({ missing: plain(advice.missing) })] : [`${advice.accepted} accepted, ${advice.declined} declined, ${advice.open} open, of the issues Teralyst opened.`]]);
+  out.push(['Improvements after 30 days', adopted.missing ? [unknown({ missing: plain(adopted.missing) })] : adopted.entries.length ? adopted.entries.map((entry) => {
+    const how = { 'in-place': 'its check was run again and does not apply', 'applies-again': 'its check was run again and applies again', 'not-due': 'not checked yet, it is younger than 30 days', unknown: `unknown: ${plain(entry.reason ?? 'no reason was given')}` }[entry.status];
+    return `- ${code(entry.playbook)} in ${code(entry.area)}, added ${entry.addedAt === undefined ? 'on an unknown date' : date(entry.addedAt)}: ${how}. ${shownBy(entry)}.`;
+  }) : ['None adopted yet.']]);
+  out.push(['Lane moves', moves.missing ? [unknown({ missing: plain(moves.missing) })] : moves.moves.length
+    ? [...moves.moves.slice(0, 10).map(({ at, path, from, to, direction }) => `- ${date(at)} ${code(path)}: ${from} to ${to} (${direction})`), ...(moves.unread ? [`${count(moves.unread, 'version')} of teralyst.json could not be read.`] : [])]
+    : ['No area has moved.']]);
+  out.push(['Time to approval', approval.missing ? [unknown({ missing: plain(approval.missing) })] : approval.count
+    ? [`Median ${hours(approval.median)} from opening to the first approval, over ${approval.count} of the last ${approval.of} merged pull requests. Background only.`] : ['No approval was found in the recent merged pull requests.']]);
+  out.push(['What each area needs to move', formatEligibility(bars)]);
+  out.push(['Next step', [next ? sayNext(next) : 'Nothing stands out in these numbers.']]);
+  return out;
+};
+
+// A read of a large repository or a slow network says which parts took the time, so a long wait is not a mystery.
+const slow = ({ seconds = {} }) => {
+  const total = Object.values(seconds).reduce((sum, each) => sum + each, 0);
+  const worst = Object.entries(seconds).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, took]) => `${name} ${took}`);
+  return total > 30 ? [`## Time taken\n\n${Math.round(total)} seconds. The slowest parts, in seconds: ${worst.join(', ')}.`] : [];
+};
+
+export function formatStatus(status) {
+  const { revision, map, next } = status;
+  const head = `# Teralyst status\n\nRevision ${revision.slice(0, 7)}. Read-only: nothing has been changed.`;
+  if (!map.rules) return `${head}\n\nThere is no ${code('teralyst.json')} at this revision, so there is no map of lanes to show.\nRun ${code('teralyst start')} to choose a first area.\n\n${npxNote}\n`;
+  if (map.rules.missing) return `${head}\n\n## Map\n\n${formatMap(map).join('\n')}\n\n${npxNote}\n`;
+  return `${head}\n\n${[...sections({ ...status, next }).map(([title, lines]) => `## ${title}\n\n${lines.join('\n')}`), ...slow(status), npxNote].join('\n\n')}\n`;
 }

@@ -5,7 +5,7 @@ import { isTestScript, neverPasses } from '../workflow.mjs';
 
 const minimumFixes = 8;
 const minimumPercent = 30;
-const fixTitle = /^\W*(?:\w+(?:\([^)]*\))?!?:\s*)?\W*(?:fix(?:e[sd]|ing)?|bug(?:fix(?:es)?)?|hotfix(?:es)?)\b/i;
+export const fixTitle = /^\W*(?:\w+(?:\([^)]*\))?!?:\s*)?\W*(?:fix(?:e[sd]|ing)?|bug(?:fix(?:es)?)?|hotfix(?:es)?)\b/i;
 // The four the ticket names, plus tests/ and test/ folders and *.test-d.ts type tests, which are tests too.
 const testFile = /(?:^|\/)[^/]*\.(?:test|spec)(?:-d)?\.[^/]*$|(?:^|\/)(?:__tests__|e2e|tests?)\//;
 // Files that do not make a fix a code change: documentation, CI, styles, dependencies, and config or images, which no test can cover.

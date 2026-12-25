@@ -68,7 +68,7 @@ test('packages list every workspace, root first, and leave out examples and unli
   const { packages } = readFacts(repo);
   assert.deepEqual(packages.map(({ dir }) => dir), ['.', 'apps/broken', 'apps/web', 'libs/a/b']);
   assert.deepEqual(packages.find(({ dir }) => dir === 'apps/web').manifest.scripts, { test: 'vitest' });
-  assert.deepEqual(packages.find(({ dir }) => dir === 'apps/broken').manifest, { missing: 'apps/broken/package.json could not be parsed' });
+  assert.deepEqual(packages.find(({ dir }) => dir === 'apps/broken').manifest, { missing: '`apps/broken/package.json` could not be parsed' });
 
   write(repo, 'package.json', JSON.stringify({ name: 'root' }));
   write(repo, 'pnpm-workspace.yaml', "packages:\n  - 'apps/*'\n  - '!apps/broken'\n");
@@ -211,4 +211,9 @@ test('a path is quoted for a shell when it needs to be', () => {
   assert.equal(shell('packages/web/a-b.ts'), 'packages/web/a-b.ts');
   assert.equal(shell('app/[locale]/(shop)/page.tsx'), "'app/[locale]/(shop)/page.tsx'");
   assert.equal(shell("it's; rm -rf"), "'it'\\''s; rm -rf'");
+});
+
+test('a path that starts with a dash is not read as an option', () => {
+  assert.equal(shell('-x/a.md'), './-x/a.md');
+  assert.equal(shell('-x y'), "'./-x y'");
 });

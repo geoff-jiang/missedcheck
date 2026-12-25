@@ -117,13 +117,13 @@ test('a workflow that cannot be read makes it unknown whether a job already chec
   const repo = pullRequestFixture(t);
   write(repo, '.github/workflows/broken.yml', 'on: [pull_request\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo, fixes(4, 4)).unknown, /broken\.yml: the YAML could not be parsed/);
+  assert.match(detect(repo, fixes(4, 4)).unknown, /broken\.yml`: the YAML could not be parsed/);
   assert.equal(detect(repo, fixes(0, 8)).applies, false);
   writeWorkflow(repo, 'shared.yml', { on: 'pull_request', jobs: { shared: { uses: 'acme/shared/.github/workflows/ci.yml@v1' } } });
   commitAll(repo, 'Shared');
   write(repo, '.github/workflows/broken.yml', 'on: push\njobs: {}\n');
   commitAll(repo, 'Fixed');
-  assert.match(detect(repo, fixes(4, 4)).unknown, /it calls acme\/shared/);
+  assert.match(detect(repo, fixes(4, 4)).unknown, /it calls `acme\/shared/);
 });
 
 test('the key names the runner and stays the same while the evidence is the same', (t) => {

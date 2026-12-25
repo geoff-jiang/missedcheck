@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { openRevision, readPackage } from '../src/audit.mjs';
+import { hookCommandLine, recommendHooks } from '../src/hook.mjs';
 import { cli, fixture, git, run, write } from './helpers.mjs';
+
+const recommendations = (repo) => {
+  const source = openRevision(repo, 'HEAD');
+  const recommended = recommendHooks(source, readPackage(source));
+  return { ...recommended, run: hookCommandLine(recommended) };
+};
 
 const settingsPath = '.claude/settings.json';
 const scriptPath = '.claude/hooks/teralyst.mjs';
@@ -150,7 +158,7 @@ test('recommendations follow the instructions and end in a command that works', 
   write(repo, 'AGENTS.md', 'Run `just verify` when done. Never run `just check` locally.\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'Add recipes');
-  const { finish, skipped, run: line } = JSON.parse(cli(repo, 'audit', '--json').stdout).hookRecommendations;
+  const { finish, skipped, run: line } = recommendations(repo);
   assert.deepEqual(finish.map(({ commands }) => commands), [['just verify'], ['npm run test']]);
   assert.deepEqual(skipped.map(({ command }) => command), ['just check']);
   assert.equal(line, "teralyst hook --finish 'just verify'");
@@ -177,7 +185,7 @@ test('recommendations skip scripts that rewrite files or only look like a full c
   const recommend = (scripts, devDependencies = {}) => {
     write(repo, 'package.json', JSON.stringify({ name: 'x', scripts, devDependencies }));
     git(repo, 'commit', '-qam', 'Change scripts');
-    const { finish, edit } = JSON.parse(cli(repo, 'audit', '--json').stdout).hookRecommendations;
+    const { finish, edit } = recommendations(repo);
     return { finish: finish.map(({ commands }) => commands), edit: edit?.command };
   };
   assert.deepEqual(recommend({ check: 'tsc', test: 'jest' }).finish, [['npm run check', 'npm run test']]);
@@ -234,7 +242,7 @@ test('recommendations leave out commands that cannot work and read "never withou
     for (const [path, text] of Object.entries(files)) write(repo, path, text);
     git(repo, 'add', '.');
     git(repo, 'commit', '-qm', 'Change');
-    const { finish, edit, skipped } = JSON.parse(cli(repo, 'audit', '--json').stdout).hookRecommendations;
+    const { finish, edit, skipped } = recommendations(repo);
     return { finish: finish.map(({ commands }) => commands), edit: edit?.command, skipped };
   };
   const manifest = (scripts, devDependencies = {}) => ({ 'package.json': JSON.stringify({ name: 'x', scripts, devDependencies }) });

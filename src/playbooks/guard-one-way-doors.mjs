@@ -40,6 +40,9 @@ function findDoor(path) {
   return undefined;
 }
 
+// The folders and files that are hard to undo in a list of paths, by the rules above, as paths from the root. Patterns with a wildcard are left out.
+export const doorPaths = (files) => [...new Set(files.filter((path) => isOwn(path) && !/[\n\r]/.test(path)).map((path) => doorOf(path)?.pattern.replace(/^\//, '').replace(/\/$/, '')).filter((path) => path && !/[*?]/.test(path)))];
+
 // One CODEOWNERS pattern as GitHub reads it: like .gitignore, but `*` stops at `/`, and a folder's files are covered
 // unless the last part has a wildcard (`docs/*` leaves `docs/a/b.md` out).
 function patternToRegExp(pattern) {

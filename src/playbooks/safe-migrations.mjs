@@ -106,9 +106,12 @@ function kindOfChange(change) {
   return startsWith(change, after, 'type') || startsWith(change, after, 'set', 'data', 'type') ? 'retype-column' : undefined;
 }
 
+// dbmate, goose and sql-migrate keep the way back in the same file, after such a line. It runs only when someone rolls back.
+const rollback = /^--\s*(?:migrate:down|\+goose Down|\+migrate Down)\b[^]*/im;
+
 // A table made in the same file is empty, so it has nothing to lock or lose. Everything else is { kind, table }.
 export function risksIn(sql) {
-  const { statements, foreign, broken } = tokenize(sql);
+  const { statements, foreign, broken } = tokenize(sql.replace(rollback, ''));
   const made = new Set(statements.map(madeBy).filter(Boolean));
   const found = [];
   for (const tokens of statements) {
@@ -138,6 +141,7 @@ const doing = {
 
 // A migration is a file or, for tools that give each one a folder, the folder's file. These two are the unit.
 const migrationDir = /^(?:[a-z]+[-_])*(?:migrations?|migrate)$|^drizzle$/i;
+const downFile = /(?:^|[/._-])down\.sql$/i;
 const notMigration = /(?:^|[._-])down\.sql$|^(?:latest|schema|structure|seed|dump|baseline)[\w.-]*\.sql$/i;
 const dialects = {
   postgres: /(?:^|[-_.])(?:postgres(?:ql)?|pgsql|pg)(?:$|[-_.])/i,
@@ -241,7 +245,8 @@ function versionsIn(source, workflows) {
     .filter((found, at, all) => all.findIndex(({ major }) => major === found.major) === at);
 }
 
-const runners = { npm: 'npx squawk', pnpm: 'pnpm exec squawk', yarn: 'yarn squawk', bun: 'bunx squawk' };
+// npm also has a package named squawk that is something else, so nothing is downloaded: without the install step the job fails.
+const runners = { npm: 'npx --no-install squawk', pnpm: 'pnpm exec squawk', yarn: 'yarn squawk', bun: 'bunx --no-install squawk' };
 const installs = { npm: 'npm install --save-dev squawk-cli', pnpm: 'pnpm add --save-dev squawk-cli', yarn: 'yarn add --dev squawk-cli', bun: 'bun add --dev squawk-cli' };
 
 // Without the exclusions Squawk reports the safe form too: CREATE INDEX CONCURRENTLY alone in its file, or a plain ADD COLUMN.
@@ -326,6 +331,8 @@ export default {
     const pullRequestWorkflow = workflows.find(({ onPullRequest, jobs }) => onPullRequest && jobs.some(({ commands }) => commands.length));
     const fill = {
       tool, tools: [...new Set(postgres.map((entry) => entry.tool))], dirs: postgres.map(({ root }) => root), proofTable,
+      rollbacks: [...source.readAll(postgres.flatMap(({ scanned }) => scanned.map(({ file }) => file))).values()].some((text) => rollback.test(text)),
+      downs: source.files.some((path) => downFile.test(path) && postgres.some(({ root }) => path.startsWith(`${root}/`))),
       manager: facts.manifest.missing ? undefined : facts.manager, // Yarn 1 needs -W at the root of a workspace, and later versions do not know it.
       workspace: source.files.includes('pnpm-workspace.yaml') || Boolean(facts.manifest.workspaces && facts.manager === 'yarn' && !isBerry(source)),
       versions: versionsIn(source, workflows), workflow: pullRequestWorkflow?.path,
@@ -335,9 +342,11 @@ export default {
     return { applies: true, why, key: `risky-${kinds.join('+')}`, fill };
   },
 
-  steps({ tool, tools, dirs, manager, workspace, versions, workflow, prisma, instructions }) {
+  steps({ tool, tools, dirs, rollbacks, downs, manager, workspace, versions, workflow, prisma, instructions }) {
     const run = runners[manager] ?? 'npx --yes squawk-cli@<version>';
-    const pathspec = dirs.map(shell).join(' ');
+    // A star in a pathspec also matches a slash. The other pattern characters are part of the folder's name.
+    const pathspec = dirs.map((dir) => shell(`${dir.replace(/[*?[\]\\]/g, '\\$&')}/*.sql`)).join(' ');
+    const without = downs ? " ':(exclude)*[/._-]down.sql'" : '';
     const guess = versions.length ? `This tool found ${versions.map(({ major, file }) => `${code(`postgres:${major}`)} in ${code(file)}`).join(', ')}, which may not be production.` : 'No Postgres version was found in the CI or compose files, so ask the person.';
     const job = `name: Migration safety
 on: pull_request
@@ -356,14 +365,22 @@ jobs:
         env:
           BASE: \${{ github.base_ref }}
         run: |
-          changed=$(git diff --name-only --diff-filter=MDR "origin/$BASE...HEAD" -- ${pathspec} | grep '\\.sql$' || true)
+          changed=$(git -c core.quotePath=false diff --name-only --diff-filter=MDR "origin/$BASE...HEAD" -- ${pathspec})
           if [ -n "$changed" ]; then
             echo "Applied migrations must not change. Add a new migration instead:"; echo "$changed"; exit 1
           fi
-          added=$(git diff --name-only --diff-filter=A "origin/$BASE...HEAD" -- ${pathspec} | grep '\\.sql$' || true)
-          if [ -z "$added" ]; then echo "No new migrations."; exit 0; fi
-          echo "$added" | xargs -d '\\n' ${run}
-          echo "$added" | SQUAWK="${run}" xargs -d '\\n' node scripts/migration-exceptions.mjs`;
+          added=$(mktemp)
+          git diff -z --name-only --diff-filter=A "origin/$BASE...HEAD" -- ${pathspec}${without} > "$added"
+          if [ ! -s "$added" ]; then echo "No new migrations."; exit 0; fi${rollbacks ? `
+          # Only what runs on the way up. The rollback part drops what the migration adds.
+          up=$(mktemp -d)
+          while IFS= read -r -d '' file; do
+            mkdir -p "$up/$(dirname "$file")"
+            sed -E '/^-- *(migrate:down|[+]goose Down|[+]migrate Down)/,$d' "$file" > "$up/$file"
+          done < "$added"
+          find "$up" -name '*.sql' -print0 > "$added"` : ''}
+          xargs -0 ${run} < "$added"
+          SQUAWK="${run}" xargs -0 node scripts/migration-exceptions.mjs < "$added"`;
     return [
       `Install Squawk with ${manager ? code(`${installs[manager]}${workspace ? { pnpm: ' -w', yarn: ' -W' }[manager] ?? '' : ''}`) : `${code(run)}, pinned to the version ${code('npm view squawk-cli version')} prints, because this repository has no ${code('package.json')}`}. Write ${code('.squawk.toml')} at the repository root, with ${code('pg_version')} set to the Postgres major version production runs. ${guess}\n${indent(block(squawkConfig(tool, versions[0]?.major ?? '<major>'), 'toml'))}\n   The excluded rules are about style and timeouts, and would also stop a safe migration. Keep the others, which are about locks and lost data.${tools.length > 1 ? `\n   This repository has folders for ${tools.map(label).join(' and ')}. Write one config for each and pass it with ${code('--config')}.` : ''}`,
       `Add ${code('.github/workflows/migration-safety.yml')}${workflow ? ` next to ${code(workflow)}` : ''}. It lints only the migrations a pull request adds, and fails if the pull request changes, renames or deletes one that already ran:\n${indent(block(job, 'yaml'))}`,
@@ -376,7 +393,7 @@ jobs:
 
   proof({ proofTable, dirs, tool }) {
     const table = proofTable.split('.').map((part) => `"${part}"`).join('.');
-    return `On a branch, add a migration in ${code(dirs[0])}${tool === 'prisma' ? ' (a new folder with a later timestamp)' : ''} that runs ${code(`CREATE INDEX proof_idx ON ${table} (id);`)}, using a column that exists, and commit it, because the commands compare commits. Run the workflow's commands with ${code('BASE')} set to your main branch. Expected: ${code('require-concurrent-index-creation')} is red. Two more checks: with no new migration the commands lint nothing and pass, and committing an added line in an old migration fails with "Applied migrations must not change". Never apply the planted migration to a database. Delete the branch afterwards.`;
+    return `On a branch, add a migration in ${code(dirs[0])}${tool === 'prisma' ? ' (a new folder with a later timestamp)' : ''} that runs ${code(`CREATE INDEX proof_idx ON ${table} (id);`)}, using a column that exists, and commit it, because the commands compare commits. Run the workflow's commands with ${code('BASE')} set to your main branch, in a shell of their own (${code('bash -e')}), because they end it with ${code('exit')}. Expected: ${code('require-concurrent-index-creation')} is red. Two more checks: with no new migration the commands lint nothing and pass, and committing an added line in an old migration fails with "Applied migrations must not change". Never apply the planted migration to a database. Delete the branch afterwards.`;
   },
 
   undo({ manager }) {

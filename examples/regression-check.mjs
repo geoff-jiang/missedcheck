@@ -37,7 +37,7 @@ export default async function* (source) {
     if (type !== "test:pass" && type !== "test:fail") continue;
     const file = (files[data.file] ??= { name: data.file, status: "passed", message: "", assertionResults: [] });
     const error = data.details?.error;
-    if (type === "test:fail" && data.nesting === 0 && data.name === data.file.split(/[\\/]/).pop()) {
+    if (type === "test:fail" && data.nesting === 0 && resolve(data.name) === resolve(data.file)) {
       // The file itself failed, so it did not load.
       const lines = (stderr[data.file] ?? []).join("").split("\n");
       Object.assign(file, { status: "failed", message: lines.find((line) => /Error/.test(line)) ?? error.message });

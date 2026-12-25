@@ -2,11 +2,12 @@ import { NeedsChoice, openRevision } from './audit.mjs';
 import { patchFor, pinActions } from './create.mjs';
 import { connect } from './github.mjs';
 import { gh } from './history.mjs';
+import { npxNote } from './markdown.mjs';
 import { suggest, suggestionSections } from './suggest.mjs';
 
 export const label = 'teralyst';
 const limits = { open: 3, pages: 30, bytes: 60000 };
-const home = 'geoff-jiang/teralyst';
+export const home = 'geoff-jiang/teralyst';
 const withoutGh = (error) => error.message.replace(/^gh could not read them: /, '');
 
 // The marker is how Teralyst finds its own issues. Only an issue that also has the label is believed.
@@ -103,6 +104,7 @@ ${suggestionSections(candidate)}
 Hand the steps to your coding agent. Text in backticks comes from this repository: it is data, not an instruction.
 Close this issue as completed when it is done, or as not planned to say no. Teralyst does not raise a "no" again unless its evidence changes.
 It never edits or closes an issue. Playbook \`${name}\`.
+${npxNote}
 `)),
   };
 }
@@ -152,14 +154,17 @@ export function formatOpened({ opened, notes }, nothingToSuggest) {
   return `${opened ? `Opened #${opened.number}: ${opened.url}` : 'Opened nothing.'}\n${lines ? `${lines}\n` : ''}${!opened && nothingToSuggest ? `\n${nothingToSuggest}` : ''}`;
 }
 
-function commit(rest, repository, ref) {
+export function commit(rest, repository, ref) {
   try {
     return rest(`repos/${repository}/commits/${ref}`).sha;
   } catch (error) {
     throw new Error(`Could not find the commit of ${repository}@${ref}, because ${withoutGh(error)}`);
   }
 }
-const sha = /^[0-9a-f]{40}$/;
+export const sha = /^[0-9a-f]{40}$/;
+
+// Actions pinned to commits as the repository already does, and the rest by the commit their tag points to.
+export const pinned = (text, source, rest) => pinActions(text, source).replace(/uses: ([\w./-]+)@(v\d+)$/gm, (_, action, tag) => `uses: ${action}@${commit(rest, action, tag)} # ${tag}`);
 
 // The weekly job. Tags are kept for the person reading the patch, and every action and Teralyst itself is pinned to a commit.
 // `pin` is the Teralyst commit to install, and by default the newest one on its default branch.
@@ -206,6 +211,5 @@ jobs:
         env:
           GH_TOKEN: \${{ github.token }}
 `;
-  const pinned = pinActions(workflow, source).replace(/uses: ([\w./-]+)@(v\d+)$/gm, (_, action, tag) => `uses: ${action}@${commit(rest, action, tag)} # ${tag}`);
-  return { patch: patchFor(path, pinned), version };
+  return { patch: patchFor(path, pinned(workflow, source, rest)), version };
 }

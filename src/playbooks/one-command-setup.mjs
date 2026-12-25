@@ -28,7 +28,9 @@ const list = (items, most = 4) => `${items.slice(0, most).map((item) => code(ite
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stripComments = (text) => text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (part) => (part[0] === '"' ? part : '')).replace(/,(\s*[}\]])/g, '$1');
 
-function runner(manager, script, pkg) {
+function runner(manager, name, workspace) {
+  const script = shell(name);
+  const pkg = workspace && shell(workspace);
   if (!pkg) return `${manager} run ${script}`;
   return { pnpm: `pnpm --filter ${pkg} run ${script}`, yarn: `yarn workspace ${pkg} run ${script}`, bun: `bun run --filter ${pkg} ${script}` }[manager] ?? `npm run ${script} -w ${pkg}`;
 }
@@ -77,7 +79,7 @@ export default {
         packages = loaded;
       }
     }
-    for (const { dir, manifest } of packages) if (manifest.missing) blind.trigger.push(`${dir}/package.json could not be parsed`);
+    for (const { dir, manifest } of packages) if (manifest.missing) blind.trigger.push(`${code(`${dir}/package.json`)} could not be parsed`);
 
     const developmentComposes = files.filter((path) => composeFile.test(path) && isOwn(path) && !notForDevelopment.test(path));
     const devcontainers = files.filter((path) => /^\.devcontainer(?:\.json$|\/(?:[^/]+\/)?devcontainer\.json$)/.test(path));
@@ -95,7 +97,7 @@ export default {
         if (services.some(({ build }) => build)) apps.push({ file, services });
         else if (!services.some(({ image }) => appName.length > 2 && image.includes(appName))) composes.push({ file, services });
       } catch {
-        blind.trigger.push(`${file} could not be parsed`);
+        blind.trigger.push(`${code(file)} could not be parsed`);
       }
     }
     const env = envFiles.map((file) => ({ file, keys: [...texts.get(file).matchAll(envKey)].map(([, name]) => name) })).sort((a, b) => b.keys.length - a.keys.length)[0];
@@ -118,7 +120,7 @@ export default {
         const config = JSON.parse(stripComments(texts.get(path)));
         if (config.dockerComposeFile || lifecycle.some((name) => config[name])) existing.push({ what: `${code(path)}, which installs or starts things`, ci: /devcontainers\/ci|devcontainer\s+(?:up|build)/ });
       } catch {
-        blind.setup.push(`${path} could not be parsed`);
+        blind.setup.push(`${code(path)} could not be parsed`);
       }
     }
     if (files.includes('.claude/settings.json')) {

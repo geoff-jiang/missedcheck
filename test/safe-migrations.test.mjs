@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readFacts } from '../src/facts.mjs';
 import safeMigrations, { risksIn } from '../src/playbooks/safe-migrations.mjs';
+import { parse } from 'yaml';
 import { choose, formatSuggestion } from '../src/suggest.mjs';
 import { commitAll, fixture, git, run, write, writeWorkflow } from './helpers.mjs';
 
@@ -254,7 +255,7 @@ test('a workflow that cannot be parsed is unknown, once a migration is risky and
   const repo = prismaRepo(t, { '20240101000000_a': index('User') });
   write(repo, '.github/workflows/broken.yml', 'on: [pull_request\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo).unknown, /broken\.yml: the YAML could not be parsed, so it is not known whether a workflow already guards migrations/);
+  assert.match(detect(repo).unknown, /broken\.yml`: the YAML could not be parsed, so it is not known whether a workflow already guards migrations/);
 });
 
 test('the steps use the repository\'s own paths, package manager and tools', (t) => {
@@ -274,8 +275,8 @@ test('the steps use the repository\'s own paths, package manager and tools', (t)
   assert.match(steps[0], /`postgres:16` in `docker-compose\.yml`/);
   assert.match(steps[0], /pg_version = "16"\n\s+assume_in_transaction = true\n\s+excluded_rules = \[/);
   assert.match(steps[1], /^Add `\.github\/workflows\/migration-safety\.yml` next to `\.github\/workflows\/ci\.yml`/);
-  assert.match(steps[1], /-- prisma\/migrations \| grep '\\.sql\$'/);
-  assert.match(steps[1], /xargs -d '\\n' pnpm exec squawk/);
+  assert.match(steps[1], /-- 'prisma\/migrations\/\*\.sql'\)/);
+  assert.match(steps[1], /xargs -0 pnpm exec squawk/);
   assert.match(steps[2], /^Copy `https:\/\/\S+\/examples\/migration-exceptions\.mjs` to `scripts\/migration-exceptions\.mjs`\./);
   assert.match(steps[3], /^Prisma only: .*This repository uses Prisma 6\. Run `prisma migrate diff --from-migrations prisma\/migrations --to-schema-datamodel prisma\/schema\.prisma --shadow-database-url "\$SHADOW_DATABASE_URL" --exit-code`/);
   assert.match(steps[4], /^Add this to `AGENTS\.md`/);
@@ -359,6 +360,46 @@ test('a folder name with shell characters is quoted in the printed job, which ca
   commitAll(repo, 'Migrations');
   const { fill } = detect(repo);
   const job = safeMigrations.steps(fill)[1];
-  assert.ok(job.includes(`-- 'it'\\''s $(id)/migrations' |`), job);
+  assert.ok(job.includes(`-- 'it'\\''s $(id)/migrations/*.sql')`), job);
   assert.match(job, /permissions:\n\s+contents: read\n/);
+});
+
+test('what a rollback section does is not risky, and what the way up does still is', () => {
+  for (const line of ['-- migrate:down', '-- +goose Down', '-- +migrate Down']) {
+    assert.deepEqual(kinds(`ALTER TABLE users ADD COLUMN name text;\n${line}\nALTER TABLE users DROP COLUMN name;\n`), [], line);
+    assert.deepEqual(kinds(`ALTER TABLE users DROP COLUMN old;\n${line}\nALTER TABLE users ADD COLUMN old text;\n`), ['drop-column:users'], line);
+  }
+});
+
+test('the printed job lints new migrations under any name, only on the way up, and stops a changed one', (t) => {
+  const repo = fixture(t);
+  write(repo, 'package.json', JSON.stringify({ name: 'a', dependencies: { pg: '8' } }));
+  write(repo, 'db/migrations/001_a.sql', '-- migrate:up\nCREATE INDEX i ON users (a);\n-- migrate:down\nDROP INDEX i;\n');
+  write(repo, 'db/migrations/002_b.down.sql', 'ALTER TABLE users DROP COLUMN b;\n');
+  // Stands in for Squawk and for the exceptions script: it prints what it is given and fails on DROP.
+  write(repo, 'node_modules/.bin/squawk', '#!/bin/sh\nfor file in "$@"; do echo "linted $file"; if grep -q DROP "$file"; then exit 1; fi; done\n');
+  chmodSync(join(repo, 'node_modules/.bin/squawk'), 0o755);
+  write(repo, 'scripts/migration-exceptions.mjs', 'console.log("exceptions", process.argv.length - 2);\n');
+  const base = commitAll(repo, 'Base');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', base);
+  const step = parse(/```yaml\n([^]*?)```/.exec(safeMigrations.steps(detect(repo).fill)[1])[1].replace(/^ {3}/gm, '')).jobs.squawk.steps.at(-1).run;
+  const job = () => run(repo, 'bash', ['-e', '-c', step], undefined, { BASE: 'main' });
+  assert.match(job().stdout, /^No new migrations\.\n$/);
+
+  write(repo, 'db/migrations/003_a\u00f1adir nombre.sql', '-- migrate:up\nALTER TABLE users ADD COLUMN c int;\n-- migrate:down\nALTER TABLE users DROP COLUMN c;\n');
+  write(repo, 'db/migrations/003_c.down.sql', 'ALTER TABLE users DROP COLUMN c;\n');
+  commitAll(repo, 'Add');
+  const added = job();
+  assert.equal(added.status, 0, added.stdout + added.stderr);
+  assert.match(added.stdout, /^linted .*003_a\u00f1adir nombre\.sql\nexceptions 1\n$/);
+
+  write(repo, 'db/migrations/004_d.sql', '-- migrate:up\nALTER TABLE users DROP COLUMN a;\n');
+  commitAll(repo, 'Risky');
+  assert.notEqual(job().status, 0);
+
+  write(repo, 'db/migrations/001_a.sql', 'SELECT 1;\n');
+  commitAll(repo, 'Edit an old one');
+  const changed = job();
+  assert.equal(changed.status, 1);
+  assert.match(changed.stdout, /Applied migrations must not change[^]*001_a\.sql/);
 });

@@ -19,6 +19,7 @@ const done = (code, text) => {
 };
 
 if (!["stamp", "check"].includes(mode) || !dir) done(2, "usage: proof-check.mjs stamp|check <dir>");
+for (const name of ["sides", "require"]) if (flags.includes(`--${name}`) && !option(name)?.length) done(2, `--${name} needs a value`);
 let head;
 try {
   head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();

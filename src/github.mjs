@@ -1,7 +1,8 @@
-import { gh, gitHubRepository, openGitHub } from './history.mjs';
+import { gh, gitHubRepository, openRepository } from './history.mjs';
 
 // What one repository answers on GitHub. Tests pass in a stand-in with the same shape.
-export const connect = (root) => ({ ...gitHubRepository(root), rest: gh, graphql: openGitHub(root) });
+export const connectTo = (repository) => ({ ...repository, rest: gh, graphql: openRepository(repository) });
+export const connect = (root) => connectTo(gitHubRepository(root));
 
 export const recent = { pullRequests: 60, days: 90 };
 
@@ -63,7 +64,7 @@ const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String
         mergedBy { login __typename }
         reviews(first: 20) { nodes { author { login __typename } } }
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-        files(first: 100) { totalCount nodes { path additions deletions } }
+        files(first: 100) { totalCount nodes { path additions deletions changeType } }
       }
     }
   }

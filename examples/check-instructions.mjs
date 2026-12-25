@@ -1,7 +1,7 @@
 // Fails when an agent instruction file names a path or script that does not exist, or the root file is too long.
 // Usage: node scripts/check-instructions.mjs     Exit: 0 all true, 1 something to fix.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,10 +122,16 @@ export function check({ root, files, instructions, read, packages }) {
 
 export const describe = ({ kind, text }) => (kind === 'path' ? `\`${text}\` is not a file or folder in this repository` : `\`${text}\` names a script that no package.json defines`);
 
+// Every tracked package.json, also of a folder that is no workspace. One that cannot be parsed has no scripts to compare with.
+export const isManifest = (file) => /(?:^|\/)package\.json$/.test(file) && !vendored.test(file);
+export function packagesOf(files, read) {
+  const manifestOf = (file) => { try { return JSON.parse(read(file)) ?? {}; } catch { return {}; } };
+  return files.filter(isManifest).map((file) => ({ dir: posix.dirname(file), manifest: manifestOf(file) }));
+}
+
 function main() {
   const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 1024 ** 3 }).split('\0').filter(Boolean);
-  const manifestOf = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
-  const packages = files.filter((file) => /(?:^|\/)package\.json$/.test(file) && !vendored.test(file)).map((file) => ({ dir: posix.dirname(file), manifest: manifestOf(file) }));
+  const packages = packagesOf(files, (file) => readFileSync(file, 'utf8'));
   const instructions = files.filter((file) => instructionFile.test(file) && !vendored.test(file));
   const { dead, long } = check({ root: '.', files, instructions, read: (path) => (lstatSync(path).isSymbolicLink() ? readlinkSync(path) : readFileSync(path, 'utf8')), packages });
   for (const reference of dead) console.log(`${reference.file}:${reference.line}: ${describe(reference)}`);
@@ -133,4 +139,4 @@ function main() {
   process.exitCode = dead.length || long.length ? 1 : 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main();

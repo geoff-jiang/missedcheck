@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rmSync, symlinkSync } from 'node:fs';
+import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
@@ -192,7 +192,7 @@ test('a CI system this tool cannot read, or a broken workflow, makes it unknown'
   git(repo, 'rm', '-q', '.circleci/config.yml');
   write(repo, '.github/workflows/broken.yml', 'on: [push\njobs: {');
   commitAll(repo, 'Broken');
-  assert.match(detect(repo).unknown, /broken\.yml: the YAML could not be parsed/);
+  assert.match(detect(repo).unknown, /broken\.yml`: the YAML could not be parsed/);
 });
 
 test('the key stays while the evidence does, and changes when a reference does', (t) => {
@@ -286,4 +286,21 @@ test('the step goes into the workflow that has the lint job, not into the one th
   writeWorkflow(repo, 'lint.yml', { on: { workflow_call: null }, jobs: { lint: { steps: [{ run: 'npm run lint' }] } } });
   commitAll(repo, 'Called lint');
   assert.deepEqual(detect(repo).fill.job, { file: '.github/workflows/lint.yml', id: 'lint', runs: ['lint'] });
+});
+
+test('a script of a folder that is no workspace exists, for the playbook and for the script', (t) => {
+  const repo = project(t);
+  write(repo, 'apps/web/package.json', JSON.stringify({ scripts: { dev: 'vite' } }));
+  assert.deepEqual(dead(repo, 'Run `cd apps/web && npm run dev`.\n'), []);
+  assert.deepEqual(dead(repo, 'Run `cd apps/web && npm run deploy`.\n'), ['AGENTS.md:1 npm run deploy']);
+  git(repo, 'rm', '-q', 'package.json', 'apps/web/package.json');
+  commitAll(repo, 'No manifest');
+  assert.match(detect(repo).because, /^every path the instruction files name exists \(there is no package\.json to compare scripts with\)/);
+});
+
+test('the script also checks when it is run through a symlink', (t) => {
+  const repo = project(t);
+  dead(repo, 'See `src/gone.ts`.\n');
+  symlinkSync(script, join(repo, 'check.mjs'));
+  assert.equal(run(repo, process.execPath, ['check.mjs']).status, 1);
 });

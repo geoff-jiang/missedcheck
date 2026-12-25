@@ -1,16 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { parse } from 'yaml';
+import { isCode, isTestFile, silencersAdded, sourceStays } from '../examples/weakened-checks.mjs';
 import { git, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { connect, readOwnerReview, readPullRequests, readRequired, readReruns } from './github.mjs';
-import { plain } from './markdown.mjs';
+import { code, plain } from './markdown.mjs';
 import { eventMap, expandMatrix, runsTests, scriptsReachedBy } from './workflow.mjs';
 
 // Vendored, generated, example, fixture and template files are copies and output, not the team's own work.
 const notOwn = /(?:^|\/)(?:node_modules|vendor|third_party|dist|generated|__generated__|fixtures?|__fixtures__|examples?|templates?)\/|\.(?:gen|generated|min)\.|(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 export const isOwn = (path) => !notOwn.test(path);
 
-const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
+export const bot = /\[bot\]|-bot@|^(?:renovate|dependabot|greenkeeper)/i;
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 // What a command or script checks. quiet-check reads scripts with the same patterns.
 export const kinds = {
@@ -36,25 +37,31 @@ function attempt(compute) {
 // The first reason among facts that could not be read, or undefined.
 export const firstMissing = (...facts) => facts.find((fact) => fact?.missing)?.missing;
 
-// Many files in one process, as { path -> text }. A path that is not in the revision is left out.
-function readAll({ root, revision }, paths) {
+// Many `revision:path` names in one process, as { name -> text }. A name that is not a file is left out.
+export function readBlobs(root, names) {
   const found = new Map();
-  const wanted = paths.filter((path) => !/[\n\r]/.test(path));
+  const wanted = names.filter((name) => !/[\n\r]/.test(name));
   if (!wanted.length) return found;
   const out = execFileSync('git', ['-C', root, 'cat-file', '--batch'], {
-    input: wanted.map((path) => `${revision}:${path}\n`).join(''), maxBuffer: 1024 ** 3, stdio: ['pipe', 'pipe', 'ignore'],
+    input: wanted.map((name) => `${name}\n`).join(''), maxBuffer: 1024 ** 3, stdio: ['pipe', 'pipe', 'ignore'],
   });
   let at = 0;
-  for (const path of wanted) {
+  for (const name of wanted) {
     const end = out.indexOf('\n', at);
     const [, type, size] = out.toString('utf8', at, end).split(' ');
     at = end + 1;
     // "<name> missing" has no content after it.
     if (size === undefined) continue;
-    if (type === 'blob') found.set(path, out.toString('utf8', at, at + Number(size)));
+    if (type === 'blob') found.set(name, out.toString('utf8', at, at + Number(size)));
     at += Number(size) + 1;
   }
   return found;
+}
+
+// Many files of one revision, as { path -> text }. A path that is not in the revision is left out.
+function readAll({ root, revision }, paths) {
+  const blobs = readBlobs(root, paths.map((path) => `${revision}:${path}`));
+  return new Map(paths.filter((path) => blobs.has(`${revision}:${path}`)).map((path) => [path, blobs.get(`${revision}:${path}`)]));
 }
 
 function grep({ root, revision }, pattern, pathspecs) {
@@ -89,7 +96,7 @@ function readPackages(source, manifest) {
     try {
       return { dir, manifest: { scripts: {}, ...JSON.parse(texts.get(`${dir}/package.json`)) } };
     } catch {
-      return { dir, manifest: { missing: `${dir}/package.json could not be parsed` } };
+      return { dir, manifest: { missing: `${code(`${dir}/package.json`)} could not be parsed` } };
     }
   })];
 }
@@ -115,7 +122,7 @@ function readJobs(value, scripts, workflows, trail = []) {
       return [{ ...base, commands, runs: [...new Set(commands.flatMap((command) => runsOf(command, scripts)))] }];
     }
     const path = /^\.\/(\.github\/workflows\/[^/@]+\.ya?ml)$/.exec(job.uses)?.[1];
-    if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${job.uses}, which this tool cannot read` }];
+    if (!path || !workflows.has(path) || trail.includes(path)) return [{ ...base, unreadable: `it calls ${code(job.uses)}, which this tool cannot read` }];
     return readJobs(workflows.get(path), scripts, workflows, [...trail, path]).map((called) => ({
       ...called, id: `${id}/${called.id}`, top: id, name: `${name} / ${called.name}`, needs: [...needs, ...called.needs.map((need) => `${id}/${need}`)],
       matrix: called.matrix || base.matrix, conditional: called.conditional || base.conditional,
@@ -147,7 +154,7 @@ function readWorkflows(source, scripts) {
     }
   }
   return paths.map((path) => {
-    if (broken.has(path)) return { path, missing: `${path}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
+    if (broken.has(path)) return { path, missing: `${code(path)}: ${broken.get(path)}`, onPullRequest: false, jobs: [] };
     const value = values.get(path);
     const events = eventMap(value.on);
     const { paths: only, 'paths-ignore': ignored } = events.pull_request ?? {};
@@ -171,6 +178,44 @@ function readCommits({ root, revision }) {
   });
 }
 
+// Git's -G takes extended regular expressions: this finds the commits whose patch mentions what silencersAdded then counts.
+const silencerLines = String.raw`\.(skip|only|fixme)[.[:alnum:]_]*[[:space:]]*\(|x(it|test|describe|context|specify)[.[:alnum:]_]*[[:space:]]*\(|fdescribe|(eslint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)`;
+const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+// Commits of the last 90 days that add a net new skip or silencer, or delete a test file while the code it tests stays and the test did not move.
+// { total: commits looked at, found: [{ sha, subject, date, kinds, deleted }] }
+function readWeakenings({ root, revision }) {
+  if (git(root, 'rev-parse', '--is-shallow-repository').trim() === 'true') throw new Error('this is a shallow clone, so its history is incomplete');
+  const list = (...args) => git(root, '-c', 'core.quotePath=false', 'log', '--first-parent', '-m', '--no-renames', '--since=90.days.ago', ...args, revision);
+  const tree = new Set(git(root, 'ls-tree', '-r', '-z', '--name-only', revision).split('\0').filter(Boolean));
+  const withSilencer = new Set(list('-G', silencerLines, '--format=%H').split('\n').filter(Boolean));
+  const commits = list('--name-status', '--format=%x01%H%x02%an%x02%ae%x02%s').split('\x01').slice(1).flatMap((entry) => {
+    const [header, ...lines] = entry.split('\n');
+    const [sha, name, email, ...subject] = header.split('\x02');
+    if (bot.test(`${name} ${email}`)) return [];
+    const changes = lines.filter((line) => line.includes('\t') && !line.endsWith('"')).map((line) => line.split('\t')).filter(([, path]) => isOwn(path));
+    return [{ sha, subject: subject.join('\x02'), changes }];
+  });
+  const found = [];
+  for (const { sha, subject, changes } of commits) {
+    const stem = (path) => path.replace(/^.*\//, '').replace(/\.[^.]+$/, '');
+    const added = changes.filter(([status, path]) => status === 'A' && isTestFile(path)).map(([, path]) => stem(path));
+    const deleted = changes.filter(([status, path]) => status === 'D' && isTestFile(path) && !added.includes(stem(path)) && sourceStays(path, tree)).map(([, path]) => path);
+    const kinds = [];
+    if (withSilencer.has(sha)) {
+      const parent = git(root, 'rev-list', '--parents', '-n', '1', sha).trim().split(' ')[1] ?? emptyTree;
+      const patch = git(root, '-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', parent, sha);
+      for (const part of patch.split(/^diff --git /m).slice(1)) {
+        const path = /^\+\+\+ b\/(.+)$/m.exec(part)?.[1];
+        const hunks = part.search(/^@@/m);
+        if (path && hunks >= 0 && isOwn(path) && isCode(path)) kinds.push(...silencersAdded(part.slice(hunks), path).map(({ kind }) => kind));
+      }
+    }
+    if (kinds.length || deleted.length) found.push({ sha, subject, kinds: [...new Set(kinds)], deleted });
+  }
+  return { total: commits.length, found };
+}
+
 // What can be read about a revision, each fact only when first asked for and then once.
 // Anything that cannot be read is { missing: 'reason' }. A stand-in for GitHub can be passed as `github`.
 export function readFacts(directory, { ref = 'HEAD', github } = {}) {
@@ -187,12 +232,14 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
   });
   return {
     source,
+    github: api,
     get manifest() { return manifest(); },
     get scripts() { return scripts(); },
     get manager() { return manifest().missing ? manifest() : packageManagerOf(source, manifest()); },
     get packages() { return packages(); },
     get workflows() { return workflows(); },
     commits: lazy(() => readCommits(source)),
+    weakenings: lazy(() => readWeakenings(source)),
     required: needGitHub((connection) => readRequired(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     // Pull request runs of the workflows that run tests, and those that passed on a later attempt after an earlier one failed.
     reruns: needGitHub((connection) => {
@@ -202,5 +249,7 @@ export function readFacts(directory, { ref = 'HEAD', github } = {}) {
     }),
     ownerReview: needGitHub((connection) => readOwnerReview(connection.rest, connection, connection.rest(`repos/${connection.owner}/${connection.name}`).default_branch)),
     pullRequests: needGitHub((connection) => readPullRequests(connection.graphql).map((pr) => ({ ...pr, files: pr.files.filter(({ path }) => isOwn(path)) }))),
+    // The same pull requests with every file, because the size limit of the lane check counts files that `pullRequests` leaves out as copies.
+    pullRequestSizes: needGitHub((connection) => readPullRequests(connection.graphql)),
   };
 }

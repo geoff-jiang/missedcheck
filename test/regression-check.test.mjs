@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -338,4 +338,12 @@ test('the script keeps itself to one readable file that does not end in -test.mj
   const text = readFileSync(checker, 'utf8');
   assert.ok(text.split('\n').length < 220, 'one script an agent can copy');
   assert.doesNotMatch(text, /from "\.\.?\//, 'it imports nothing from this package');
+});
+
+test('a test in a folder that does not load without the fix is could-not-check, also with node --test', (t) => {
+  const repo = fixRepo(t, { 'src/lib.test.mjs': asserts("test('doubles', () => assert.equal(twice(4), 8));", ', twice').replace("'./lib.mjs'", "'../lib.mjs'") });
+  const result = check(repo);
+  assert.equal(result.status, 2, result.stdout);
+  assert.match(verdict(result), /^COULD NOT CHECK: .*src\/lib\.test\.mjs: .*twice/);
+  clean(repo);
 });

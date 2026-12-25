@@ -1,16 +1,17 @@
 import { readFacts } from './facts.mjs';
-import { plain } from './markdown.mjs';
+import { npxNote, plain } from './markdown.mjs';
 import { playbooks } from './playbooks/index.mjs';
 
-export const notBuilt = 'not built yet';
+// A reason is one line of a list. A name with a line break in it must not start a line of its own.
+const line = (text) => text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ');
 
 function describe({ name, title, cost, steps, proof, undo }, outcome, waitingFor) {
   if (outcome.applies) {
     const { why, key, fill } = outcome;
-    return { name, title, status: 'applies', why, key, cost, waitingFor, steps: steps(fill), proof: proof(fill), undo: undo(fill) };
+    return { name, title, status: 'applies', why: why.map(line), key, cost, waitingFor, steps: steps(fill), proof: proof(fill), undo: undo(fill) };
   }
-  if (outcome.applies === false) return { name, title, status: 'does-not-apply', reason: outcome.because };
-  return { name, title, status: 'unknown', reason: outcome.unknown };
+  if (outcome.applies === false) return { name, title, status: 'does-not-apply', reason: line(outcome.because) };
+  return { name, title, status: 'unknown', reason: line(outcome.unknown) };
 }
 
 // Playbooks in order, until the first suggestion unless `all`. One whose `after` playbooks still apply waits.
@@ -43,6 +44,25 @@ export function choose(facts, list, all) {
 
 export const suggest = (directory, { ref, all = false, github } = {}) => choose(readFacts(directory, { ref, github }), playbooks, all);
 
+// One playbook by name, for an agent that decides what files cannot show. Steps are included whenever the check could fill them in.
+export function suggestOnly(directory, name, { ref, github } = {}) {
+  const playbook = playbooks.find((each) => each.name === name);
+  if (!playbook) throw new Error(`Unknown playbook. Choose one of: ${playbooks.map((each) => each.name).join(', ')}`);
+  const facts = readFacts(directory, { ref, github });
+  const { results: [result] } = choose(facts, [playbook, ...playbooks.filter((each) => playbook.after.includes(each.name))], true);
+  const { fill } = result.status === 'applies' ? {} : playbook.detect(facts);
+  const { title, cost } = playbook;
+  return { revision: facts.source.revision, ...result, ...(fill && { title, cost, steps: playbook.steps(fill), proof: playbook.proof(fill), undo: playbook.undo(fill) }) };
+}
+
+export function formatOnly({ revision, name, title, status, reason, why, waitingFor, steps, proof, undo, cost }) {
+  const head = `# ${title}\n\nRevision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.\n\n`;
+  const wait = waitingFor?.length ? `Do ${waitingFor.map((other) => `\`${other}\``).join(', ')} first.\n\n` : '';
+  if (status === 'applies') return `${head}${wait}${suggestionSections({ why, steps, proof, undo, cost })}\n\n${npxNote}\n`;
+  const verdict = `${status === 'unknown' ? 'This could not be decided' : 'This does not apply'}: ${reason}`;
+  return steps ? `${head}${suggestionSections({ why: [`${verdict}. The steps are here in case you or the team decide otherwise.`], steps, proof, undo, cost })}\n\n${npxNote}\n` : `${head}${verdict}.\n`;
+}
+
 const numbered = (steps) => steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
 const reasons = (results) => results.map(({ name, status, reason, waitingFor }) => (waitingFor?.length
   ? `- \`${name}\` applies, but only after ${waitingFor.map((other) => `\`${other}\``).join(', ')} stops applying`
@@ -69,12 +89,8 @@ ${undo}
 ${cost}`;
 
 export function formatSuggestion({ revision, suggestion, results }) {
-  const open = results.filter(({ status, reason }) => status === 'unknown' && reason !== notBuilt);
-  const unbuilt = results.filter(({ reason }) => reason === notBuilt).length;
-  const notes = [
-    ...(open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : []),
-    ...(unbuilt ? [`${unbuilt} more ${unbuilt === 1 ? 'playbook is' : 'playbooks are'} not built yet.`] : []),
-  ];
+  const open = results.filter(({ status }) => status === 'unknown');
+  const notes = open.length ? [`Could not be decided, because a fact could not be read:\n${reasons(open)}`] : [];
   if (!suggestion) {
     const rest = results.filter(({ status, waitingFor }) => status === 'does-not-apply' || waitingFor?.length);
     return `Revision ${revision.slice(0, 7)}. Nothing to suggest right now.
@@ -87,12 +103,14 @@ ${rest.length ? `${reasons(rest)}\n\n` : ''}${notes.join('\n\n')}${notes.length 
 Revision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.
 
 ${suggestionSections(suggestion)}
+
+${npxNote}
 ${notes.length ? `\n${notes.join('\n\n')}\n` : ''}`;
 }
 
 export function formatAll({ revision, results }) {
-  const line = ({ name, status, why, reason, waitingFor }) => (status === 'applies'
+  const row = ({ name, status, why, reason, waitingFor }) => (status === 'applies'
     ? `- \`${name}\`: applies. ${why[0]}${waitingFor.length ? ` Wait: ${waitingFor.map((other) => `\`${other}\``).join(', ')} comes first.` : ''}`
     : `- \`${name}\`: ${status === 'unknown' ? 'unknown' : 'does not apply'}. ${reason}`);
-  return `# Playbooks for revision ${revision.slice(0, 7)}\n\n${results.map(line).join('\n')}\n`;
+  return `# Playbooks for revision ${revision.slice(0, 7)}\n\n${results.map(row).join('\n')}\n`;
 }
