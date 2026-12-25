@@ -238,7 +238,7 @@ test('the workflow copies the pins and setup of the repository, takes no secrets
   assert.deepEqual(workflow.permissions, { contents: 'read' });
   assert.equal(workflow.jobs['proof-check'].needs, 'proof');
   assert.doesNotMatch(yaml, /pull_request_target|secrets\.|github\.event\.pull_request\.(?:title|body|head\.ref)|\$\{\{ github\.head_ref/);
-  assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/proof-check\.mjs/);
+  assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/teralyst\/main\/examples\/proof-check\.mjs/);
 });
 
 test('a Next.js folder name is matched literally by the path filter', (t) => {

@@ -238,7 +238,7 @@ test('the weekly workflow is a patch with a schedule, a manual trigger, least pe
   assert.equal(steps[0].with['persist-credentials'], false);
   for (const { uses } of steps.filter((step) => step.uses)) assert.match(uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
   assert.match(text, /uses: actions\/checkout@[0-9a-f]{40} # v7\n/);
-  assert.match(steps[2].run, new RegExp(`^npm install --ignore-scripts --prefix "\\$RUNNER_TEMP/teralyst" github:geoff-jiang/missedcheck#${pin}$`));
+  assert.match(steps[2].run, new RegExp(`^npm install --ignore-scripts --prefix "\\$RUNNER_TEMP/teralyst" github:geoff-jiang/teralyst#${pin}$`));
   assert.equal(steps[3].run, '"$RUNNER_TEMP/teralyst/node_modules/.bin/teralyst" suggest --open');
   assert.deepEqual(steps[3].env, { GH_TOKEN: '${{ github.token }}' });
   assert.equal(steps.filter((step) => /\$\{\{/.test(step.run ?? '')).length, 0);
@@ -252,11 +252,11 @@ test('without --pin the newest commit of Teralyst is used, an action the reposit
   write(repo, '.github/workflows/old.yml', `jobs:\n  a:\n    steps:\n      - uses: actions/checkout@${ours} # v6\n`);
   commitAll(repo, 'Pin checkout');
   const asked = [];
-  const { patch, version } = weeklyWorkflow(repo, { rest: (path) => { asked.push(path); return commits({ 'geoff-jiang/missedcheck@HEAD': newest })(path); } });
+  const { patch, version } = weeklyWorkflow(repo, { rest: (path) => { asked.push(path); return commits({ 'geoff-jiang/teralyst@HEAD': newest })(path); } });
   assert.equal(version, newest);
   assert.match(patch, new RegExp(`\\+      - uses: actions/checkout@${ours} # v6\\n`));
   assert.match(patch, /\+      - uses: actions\/setup-node@[0-9a-f]{40} # v7\n/);
-  assert.deepEqual(asked, ['repos/geoff-jiang/missedcheck/commits/HEAD', 'repos/actions/setup-node/commits/v7']);
+  assert.deepEqual(asked, ['repos/geoff-jiang/teralyst/commits/HEAD', 'repos/actions/setup-node/commits/v7']);
 
   write(repo, '.github/workflows/teralyst.yml', 'name: Mine\n');
   commitAll(repo, 'Already there');

@@ -164,7 +164,7 @@ test('the steps name this repository\'s files, job and install command', (t) => 
   assert.deepEqual(outcome.fill.testJob, { file: '.github/workflows/ci.yml', name: 'test', secrets: true, install: 'npm ci' });
   const text = fixNeedsFailingTest.steps(outcome.fill).join('\n');
   assert.match(text, /Add one line to `CLAUDE\.md`/);
-  assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/regression-check\.mjs to `tools\/regression-check\.mjs`/);
+  assert.match(text, /raw\.githubusercontent\.com\/geoff-jiang\/teralyst\/main\/examples\/regression-check\.mjs to `tools\/regression-check\.mjs`/);
   assert.match(text, /`test` in `\.github\/workflows\/ci\.yml`.*including `npm ci`/);
   assert.match(text, /That job reads secrets\. Do not copy them/);
   assert.match(text, /This tool found `node --test`\./);
