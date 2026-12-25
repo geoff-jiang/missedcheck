@@ -316,6 +316,17 @@ test('tests that fail even with the fix, a runner that is not installed, and no 
   assert.equal(verdict(check(skipped)), 'COULD NOT CHECK: no test ran with the fix');
 });
 
+test('a crash before any test ran is could-not-check, never not-proven', (t) => {
+  const repo = fixRepo(t, { 'lib.test.mjs': proves, 'pkg/package.json': '{ not json', 'pkg/a.test.mjs': proves });
+  const result = check(repo);
+  assert.equal(result.status, 2, result.stdout);
+  assert.match(verdict(result), /^COULD NOT CHECK: the check itself failed: /);
+  assert.equal(check(repo, { PR_BODY: '' }).status, 2);
+  const unknownBase = run(repo, process.execPath, [checker, 'no-such-branch']);
+  assert.equal(unknownBase.status, 2);
+  clean(repo);
+});
+
 test('the script keeps itself to one readable file that does not end in -test.mjs', () => {
   assert.doesNotMatch(checker, /-test\.mjs$/);
   const text = readFileSync(checker, 'utf8');

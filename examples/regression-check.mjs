@@ -18,6 +18,8 @@ const done = (code, text) => {
   console.log(`${["PROVEN", "NOT PROVEN", "COULD NOT CHECK"][code]}: ${text}`);
   process.exit(code);
 };
+// A crash of this script must never look like "not proven", which is exit 1.
+process.on("uncaughtException", (error) => done(2, `the check itself failed: ${error.message.split("\n")[0]}`));
 const isTest = (f) => /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
 const isTestSupport = (f) => /(^|\/)(__mocks__|__tests__|__snapshots__|fixtures|test)\//.test(f);
 const isSource = (f) => /\.[cm]?[jt]sx?$/.test(f) && !isTest(f) && !isTestSupport(f) && !/(^|\/)migrations\//.test(f);
