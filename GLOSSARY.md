@@ -17,6 +17,10 @@ that cannot be read is unknown, and unknown never prompts a suggestion.
 The first playbook that applies, printed with why it applies, steps for the
 team's own coding agent, how to prove it works, and how to undo it.
 
+**Skipped**:
+A playbook the team said no to, with the reason, in `teralyst.json`. It is not
+suggested again until the entry is removed.
+
 **Lane**:
 How much a pull request needs before it may merge, set by the files it
 changes: `person` (another person approves the latest commit), `proof`

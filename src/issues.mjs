@@ -123,6 +123,7 @@ function ensureLabel(rest, { owner, name }) {
 // Opens at most one issue, for the first suggestion in `result` that the team has not already answered.
 // The issues are read after the facts, which are the slow part, and just before the new one is written.
 export function openIssue(github, result) {
+  if (result.unreadable) return { notes: [`${result.unreadable} Nothing was opened, because it may be one of those.`] };
   const candidates = result.results.filter(({ status, waitingFor }) => status === 'applies' && !waitingFor.length);
   if (!candidates.length) return { notes: [] };
   let decision;

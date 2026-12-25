@@ -122,6 +122,20 @@ test('a repository with areas skips them, keeps what it has, and says which per-
   assert.deepEqual(file.adopted, adopted);
 });
 
+test('a second run keeps every answer in the file, and does not bring up what was skipped', (t) => {
+  const repo = healthy(t);
+  const first = { areas: [{ path: 'apps/web', lane: 'person' }], sizeLimit: 400, adopted: [{ playbook: 'require-checks', area: 'apps/web', provenBy: 'the team' }], skipped: [{ playbook: 'dependency-wait', reason: 'Two pinned packages' }] };
+  const before = guide(repo);
+  assert.match(section(before, 'Do the playbooks that apply'), /- `dependency-wait`: /);
+  assert.match(section(before, 'Write teralyst.json'), /says no to, ask why.*to `skipped`/);
+  squash(repo, 'Map (#4)', { 'teralyst.json': json(first) }, 10);
+  const text = guide(repo);
+  assert.doesNotMatch(section(text, 'Ask once'), /dependency-wait/);
+  assert.match(section(text, 'Do the playbooks that apply'), /The team skipped these, so do not bring them up: `dependency-wait` \(Two pinned packages\)\./);
+  const file = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(section(text, 'Write teralyst.json'))[1]);
+  assert.deepEqual(file, { ...first, areas: [...first.areas, { path: 'tools', lane: 'person' }], oneWayDoors: ['db/migrations'] });
+});
+
 test('a teralyst.json in the old format is said, and not trusted', (t) => {
   const repo = healthy(t);
   squash(repo, 'Old (#4)', { 'teralyst.json': json({ level: 2, areas: [{ path: 'src', risk: 'money' }] }) }, 10);

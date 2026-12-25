@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
 import { choose, formatAll, formatOnly, formatSuggestion, suggest, suggestOnly } from '../src/suggest.mjs';
+import { openIssue } from '../src/issues.mjs';
 import requireChecks from '../src/playbooks/require-checks.mjs';
 import { playbooks } from '../src/playbooks/index.mjs';
 import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, pullRequestJobs, write, writeWorkflow } from './helpers.mjs';
@@ -167,7 +168,7 @@ test('suggest prints the first suggestion and says plainly when there is none', 
 });
 
 test('a playbook waits until the ones it comes after stop applying', () => {
-  const facts = { source: { revision: 'abcdef1234' } };
+  const facts = { source: { revision: 'abcdef1234', files: [] } };
   const make = (name, outcome, after = []) => ({ name, title: name, cost: '', after, detect: () => outcome, steps: () => ['do it'], proof: () => 'p', undo: () => 'u' });
   const applies = { applies: true, why: ['because'], key: 'k', fill: {} };
   const list = [make('late', applies, ['early']), make('early', applies), make('broken', { unknown: 'x' })];
@@ -179,6 +180,36 @@ test('a playbook waits until the ones it comes after stop applying', () => {
   assert.equal(stuck.suggestion.name, 'early');
   const throwing = { ...make('bad', applies), detect: () => { throw new Error('boom `x`'); } };
   assert.deepEqual(choose(facts, [throwing], true).results[0], { name: 'bad', title: 'bad', status: 'unknown', reason: 'its check failed: boom \\`x\\`' });
+});
+
+test('a playbook the team skipped is not suggested, is listed with the reason, and holds nothing else up', () => {
+  const make = (name, outcome, after = []) => ({ name, title: name, cost: '', after, detect: () => outcome, steps: () => ['do it'], proof: () => 'p', undo: () => 'u' });
+  const applies = { applies: true, why: ['because'], key: 'k', fill: {} };
+  const skipping = (...skipped) => ({ source: { revision: 'abcdef1234', files: ['teralyst.json'], read: () => JSON.stringify({ skipped }) } });
+  const skip = { playbook: 'dependency-wait', reason: 'We `pin`\n## all.' };
+  const result = choose(skipping(skip), [make('late', applies, ['dependency-wait']), make('dependency-wait', applies)], true);
+  assert.equal(result.suggestion.name, 'late');
+  assert.match(formatAll(result), /- `dependency-wait`: skipped by the team: We \\`pin\\` ## all\. What it found: because\n$/);
+  assert.match(formatSuggestion(result), /To say no for good, add `\{ "playbook": "late", "reason": "<why>" \}` to `skipped`/);
+  const only = (outcome) => choose(skipping(skip), [make('dependency-wait', outcome)], true);
+  assert.match(formatSuggestion(only(applies)), /Nothing to suggest right now[\s\S]*- `dependency-wait` is skipped by the team: We/);
+  assert.equal(only({ unknown: 'x' }).results[0].status, 'skipped');
+  assert.equal(only({ applies: false, because: 'done' }).results[0].status, 'does-not-apply');
+  assert.match(formatAll(choose(skipping({ playbook: 'typo', reason: 'x' }), [make('dependency-wait', applies)], true)), /skips `typo`, but this version has no playbook of that name/);
+  const broken = choose({ source: { revision: 'abcdef1234', files: ['teralyst.json'], read: () => '{' } }, [make('dependency-wait', applies)], true);
+  assert.match(formatAll(broken), /What the team skipped is unknown: teralyst\.json: it is not valid JSON/);
+  assert.deepEqual(openIssue({ rest: () => assert.fail('GitHub is not asked') }, broken).notes.map((note) => /Nothing was opened/.test(note)), [true]);
+  assert.equal(openIssue({ rest: () => assert.fail('GitHub is not asked') }, only(applies)).opened, undefined);
+});
+
+test('the steps of a skipped playbook are still there for a team that changes its mind', (t) => {
+  const repo = pullRequestFixture(t, checks);
+  write(repo, 'teralyst.json', JSON.stringify({ skipped: [{ playbook: 'require-checks', reason: 'Alone for now.' }] }));
+  commitAll(repo, 'Skip it');
+  const github = fakeGitHub({});
+  assert.notEqual(suggest(repo, { github }).suggestion?.name, 'require-checks');
+  const text = formatOnly(suggestOnly(repo, 'require-checks', { github }));
+  assert.match(text, /The team skipped this in `teralyst\.json`: Alone for now\. The steps are here[\s\S]*## How to undo it/);
 });
 
 test('the command line: suggest, --all and --json, with a stand-in for gh', (t) => {

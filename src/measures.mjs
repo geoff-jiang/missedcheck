@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { git } from './audit.mjs';
 import { bot, readBlobs } from './facts.mjs';
 import { readIssues } from './issues.mjs';
-import { areaOf, emptyFile, generated, laneNames, lockfile, parseRules, pickLane, proofName } from './lanes.mjs';
+import { areaOf, currentRules, emptyFile, generated, laneNames, lockfile, parseRules, pickLane, proofName } from './lanes.mjs';
 import { plain } from './markdown.mjs';
 import { fixTitle } from './playbooks/fix-needs-failing-test.mjs';
 import { playbooks } from './playbooks/index.mjs';
@@ -11,7 +11,7 @@ import { playbooks } from './playbooks/index.mjs';
 // Every function takes `facts` from readFacts() and returns data. A part that cannot be read is { missing: reason }, and only what needs it is missing.
 // The history is the first-parent line of facts.source.revision, 90 days back, which is the default branch when that is what you read.
 // `options` are { now, limits, paths }. The first call for a `facts` decides now and limits, and every later call reuses what that one read.
-//   laneMap(facts)               -> { rules, enforced }   rules: { areas, sizeLimit, oneWayDoors, adopted } | null (no teralyst.json) | { missing }. enforced: teralyst/lane is a required check: true | false | { missing }
+//   laneMap(facts)               -> { rules, enforced }   rules: { areas, sizeLimit, oneWayDoors, adopted, skipped } | null (no teralyst.json) | { missing }. enforced: teralyst/lane is a required check: true | false | { missing }
 //   mergedChanges(facts)         -> { lanes: { person | proof | checks | norules | unknown: { code, docs } }, total, direct, since, stopped }   by the rules just before each merge
 //   areaStats(facts, { paths })  -> { areas: [{ path, lane, merged, docs, lines, fixes, fixesInside, reverts, lastRevert, reworked }], outside, unread, stopped }
 //                                   Busiest first. `paths` are the folders to rank. Without them: the areas of teralyst.json, or folders worked out from the history when it has none.
@@ -185,16 +185,6 @@ function readChanges(facts, { now, limits: bound }) {
 
 export const changesOf = (facts, options) => once(facts, options, 'changes', (s) => readChanges(facts, s));
 const isMerged = (commit) => commit.lane !== undefined;
-
-export function currentRules(facts) {
-  const { files, read } = facts.source;
-  if (!files.includes('teralyst.json')) return null;
-  try {
-    return parseRules(read('teralyst.json'));
-  } catch (error) {
-    return { missing: error.message };
-  }
-}
 
 export function laneMap(facts, options) {
   state(facts, options);

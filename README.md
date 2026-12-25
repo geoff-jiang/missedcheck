@@ -116,7 +116,8 @@ default branch, never in a pull request:
   "areas": [{ "path": "docs", "lane": "checks" }, { "path": "apps/web/src/settings", "lane": "proof" }],
   "sizeLimit": 400,
   "oneWayDoors": ["packages/db/migrations"],
-  "adopted": [{ "playbook": "show-your-work", "area": "apps/web/src/settings", "provenBy": "https://github.com/acme/widgets/actions/runs/123" }]
+  "adopted": [{ "playbook": "show-your-work", "area": "apps/web/src/settings", "provenBy": "https://github.com/acme/widgets/actions/runs/123" }],
+  "skipped": [{ "playbook": "dependency-wait", "reason": "Renovate already waits 3 days" }]
 }
 ```
 
@@ -138,6 +139,10 @@ Actions run is shown as such (it is not opened), and anything else as "shown by 
 each playbook again 30 days later and says whether it is still in place. `teralyst history` collects
 past review comments, fixes, reverts and written rules, so your agent can suggest checks from what
 reviewers keep saying.
+
+Record a "no" in `skipped`, with the playbook and the reason. `suggest`, the weekly job and `start`
+then leave it out until someone removes the entry, and `suggest --all` still lists it with the reason
+and what it found. If `teralyst.json` cannot be read, the weekly job opens nothing.
 
 ## Commands
 
@@ -266,7 +271,7 @@ Nothing moves on its own.
   most one more. If the best suggestion has an open issue or was declined, the next one that fits is
   tried.
 - Close an issue as completed to accept it, or as not planned to say no. A "no" is not raised again
-  unless the evidence in it changes.
+  unless the evidence in it changes. For a "no" that stays, add the playbook to `skipped`.
 - If you accepted a suggestion and the check finds that it applies again, a new issue says it
   stopped working.
 - A suggestion that no longer applies is left alone. Teralyst never edits or closes an issue.

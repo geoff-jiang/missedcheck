@@ -1,5 +1,6 @@
 import { readFacts } from './facts.mjs';
-import { approvalTime, areaStats, currentRules, eligibility, laneMap, laneMoves, mergedChanges, stillInPlace, suggestions } from './measures.mjs';
+import { currentRules } from './lanes.mjs';
+import { approvalTime, areaStats, eligibility, laneMap, laneMoves, mergedChanges, stillInPlace, suggestions } from './measures.mjs';
 import { code, npxNote, plain } from './markdown.mjs';
 
 // `teralyst status`: where a team stands, from Git, GitHub and teralyst.json. It only reads, and a fact that cannot be read is unknown, with the reason.
