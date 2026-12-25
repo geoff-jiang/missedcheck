@@ -97,6 +97,8 @@ test('the package manager decides how the scripts are run, and npm needs -- befo
   assert.deepEqual(pnpm.fill.steps.map(({ command }) => command.slice(0, 2).join(' ')), Array(3).fill('pnpm run'));
   assert.deepEqual(pnpm.fill.steps[0].command, ['pnpm', 'run', 'lint', '--quiet']);
   assert.equal(detect(repoWith(t, { ...scripts, lint: 'eslint . --max-warnings 0' })).fill.steps[0].command.includes('--quiet'), false);
+  assert.deepEqual(detect(repoWith(t, { ...scripts, lint: 'oxlint .' })).fill.steps[0].command, ['npm', 'run', 'lint', '--', '--quiet']);
+  assert.equal(detect(repoWith(t, { ...scripts, lint: 'oxlint --deny-warnings .' })).fill.steps[0].command.includes('--quiet'), false);
   assert.equal(detect(repoWith(t, { ...scripts, lint: 'next lint' })).fill.steps[0].command.includes('--quiet'), false);
   const steps = quietCheck.steps(detect(repoWith(t, scripts)).fill);
   assert.match(steps[1], /\["tests", files\.length \? \["npm", "run", "test", "--", \.\.\.files\] : \["npm", "run", "test"\]\]/);
@@ -120,6 +122,8 @@ test('Turborepo runs the scripts that only call it as one command, and Nx the sa
 test('test files are only passed on when the test script can take them', (t) => {
   assert.match(quietCheck.steps(detect(repoWith(t, { ...scripts, test: 'pnpm test-unit && pnpm test-e2e' })).fill).join('\n'), /The test script is `pnpm test-unit && pnpm test-e2e`, so a file path/);
   assert.doesNotMatch(quietCheck.steps(detect(repoWith(t, scripts)).fill).join('\n'), /The test script is/);
+  assert.doesNotMatch(quietCheck.steps(detect(repoWith(t, scripts)).fill)[1], /delete the `files` line/);
+  assert.match(quietCheck.steps(detect(repoWith(t, { ...scripts, test: 'turbo run test' })).fill)[1], /delete the `files` line/);
 });
 
 test('the steps name the repository\'s scripts, files and instruction file, and nothing from later work', (t) => {

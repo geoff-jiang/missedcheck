@@ -53,7 +53,8 @@ const run = ([name, [cmd, ...args]]) =>
     });
   });
 
-// The log from the first error on. A line of a file's report is indented, so back up to the file name above it.
+// A short log is shown whole, because the useful line is often above the word "error". A long one starts at the first error message,
+// not at a list of failed names. A line of a file's report is indented, so back up to the file name above it.
 function excerpt(lines) {
   if (lines.length <= 15) return lines;
   const find = (re) => lines.findIndex((l) => re.test(l) && !/\b0 errors?\b/i.test(l));
