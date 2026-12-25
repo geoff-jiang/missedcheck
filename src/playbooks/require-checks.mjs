@@ -111,7 +111,7 @@ export default {
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')`;
     return [
       `List the pull request jobs that run tests, types or lint, with the exact check names GitHub shows. This tool found:\n${jobs.map(({ file, name, runs }) => `   - ${code(name)} in ${code(file)} (${runs.join(', ')})`).join('\n')}\n   Compare them with the Checks tab of a recent pull request. If a name is built from a matrix or an expression, do not require it by hand.`,
-      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${posix.basename(jobs[0].file)} --branch ${branch} --limit 50 --json conclusion,databaseId`)}. Leave out any job that fails on its own, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
+      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${posix.basename(jobs[0].file)} --limit 50 --json attempt,conclusion,databaseId`)}. A run that passed on a second attempt without a new commit failed on its own. Leave out any job that does that, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
       reused.length && !gates.length
         ? `${reused.map(({ file, name }) => `${code(name)} in ${code(file)}`).join(' and ')} already ${reused.length === 1 ? 'waits' : 'wait'} for these jobs and ${reused.length === 1 ? 'runs' : 'run'} when they fail, so require ${reused.length === 1 ? 'it' : 'them'} and do not add a gate job. A skipped check counts as passed, which is why a gate has to run even when a job fails.`
         : gates.length

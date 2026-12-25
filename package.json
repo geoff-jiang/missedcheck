@@ -21,7 +21,8 @@
   },
   "files": [
     "bin/",
-    "src/"
+    "src/",
+    "examples"
   ],
   "engines": {
     "node": ">=22"

@@ -59,7 +59,8 @@ function readAll({ root, revision }, paths) {
 function grep({ root, revision }, pattern, pathspecs) {
   let out;
   try {
-    out = git(root, 'grep', '-I', '-n', '-z', '-E', '--no-color', '-e', pattern, revision, '--', ...pathspecs);
+    // -P, because \b and \s in an -E pattern match nothing on macOS.
+    out = git(root, 'grep', '-I', '-n', '-z', '-P', '--no-color', '-e', pattern, revision, '--', ...pathspecs);
   } catch (error) {
     if (error.status === 1) return [];
     throw error;

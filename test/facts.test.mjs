@@ -85,6 +85,7 @@ test('grep finds lines in the revision with one process, and leaves out vendored
   const { source } = readFacts(repo);
   assert.deepEqual(source.grep('TODO'), [{ path: 'docs/c file.md', line: 3, text: 'TODO: c: d' }, { path: 'src/a.ts', line: 2, text: 'TODO: a' }]);
   assert.deepEqual(source.grep('TODO', 'src'), [{ path: 'src/a.ts', line: 2, text: 'TODO: a' }]);
+  assert.equal(source.grep('\\bTODO\\b').length, 2);
   assert.deepEqual(source.grep('nothing like this'), []);
   assert.deepEqual([...source.readAll(['src/a.ts', 'missing.txt', 'docs/c file.md']).keys()], ['src/a.ts', 'docs/c file.md']);
 });
