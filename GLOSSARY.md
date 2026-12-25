@@ -28,3 +28,18 @@ that cannot be read is unknown, and unknown never prompts a suggestion.
 **Suggestion**:
 The first playbook that applies, printed with why it applies, steps for the
 team's own coding agent, how to prove it works, and how to undo it.
+
+**Lane**:
+How much a pull request needs before it may merge, set by the files it
+changes: `person` (another person approves the latest commit), `proof`
+(CI captured proof for the latest commit, and another person approves it) or
+`checks` (only the required checks). A change gets the strictest lane it
+touches. The rules are in `teralyst.json` on the default branch.
+
+**One-way door**:
+A path where a mistake is hard to undo, such as migrations, workflows and
+code owners. A change to one is always in the `person` lane.
+
+**Proof**:
+A GitHub Actions artifact named `teralyst-proof-<area>`, unexpired and not
+empty, made by a run of the pull request's latest commit.

@@ -168,15 +168,98 @@ export function fakeGitHub({ branch = 'main', required = {}, pullRequests = [] }
   };
 }
 
+export const sha = (digit) => digit.repeat(40);
+const hours = (n) => new Date(Date.UTC(2026, 0, 1, n)).toISOString();
+
+// A changed file as GitHub lists it for a pull request.
+export const changedFile = (filename, lines = 1, extra = {}) => ({
+  filename, status: 'modified', additions: lines, deletions: 0, changes: lines, patch: `@@ -1 +1,${lines + 1} @@\n${'+x\n'.repeat(lines)}`, ...extra,
+});
+
+// A review by `login`. `at` is the hour it was submitted, which decides which of a person's reviews is the latest.
+export const review = (login, state = 'APPROVED', { at = 1, id = at, commit = sha('1'), type = 'User' } = {}) => ({
+  id, state, commit_id: commit, submitted_at: hours(at), user: { login, type },
+});
+
+export const proofArtifact = (area, extra = {}) => ({
+  name: `teralyst-proof-${area.replaceAll('/', '-')}`, expired: false, size_in_bytes: 900, expires_at: '2099-01-01T00:00:00Z', workflow_run: { head_sha: sha('1') }, ...extra,
+});
+
+export const rulesText = (rules) => JSON.stringify(rules);
+
+// Answers the way GitHub does for `teralyst check --pr 7` of acme/widgets, with everything a pull request has.
+// rules: the text of teralyst.json on the default branch, or null when there is none. access: { login: 'write' } for the people a review can name.
+// moved: the head is another commit when the pull request is read the second time. fail: names of what GitHub refuses ('reviews', 'people', 'artifacts', 'rules').
+export function fakePullRequest({
+  rules = null, files = [], reviews = [], commits = [{ authors: ['alice'], committer: 'alice' }], artifacts = [], access = {},
+  author = 'alice', head = sha('1'), title = 'A change', state = 'open', merged = false, changedFiles, commitCount, moved = false, peopleHead, fail = [],
+} = {}) {
+  const requests = [];
+  const refused = (what) => new Error(`gh could not read them: ${what} (HTTP 403)`);
+  const page = (items, path) => items.slice((Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1) - 1) * 100, Number(/[?&]page=(\d+)/.exec(path)?.[1] ?? 1) * 100);
+  let reads = 0;
+  return {
+    owner: 'acme',
+    name: 'widgets',
+    requests,
+    rest(path) {
+      requests.push(path);
+      const [route, query = ''] = path.split('?');
+      if (route === 'repos/acme/widgets') return { default_branch: 'main' };
+      if (route === 'repos/acme/widgets/contents/teralyst.json') {
+        if (fail.includes('rules')) throw refused('Server Error');
+        if (rules === null) throw new Error('gh could not read them: Not Found (HTTP 404)');
+        return { type: 'file', encoding: 'base64', content: Buffer.from(rules).toString('base64') };
+      }
+      if (route === 'repos/acme/widgets/pulls/7') {
+        reads += 1;
+        return { title, state, merged, user: { login: author }, head: { sha: moved && reads > 1 ? sha('2') : head }, changed_files: changedFiles ?? files.length, commits: commitCount ?? commits.length };
+      }
+      if (route === 'repos/acme/widgets/pulls/7/files') return page(files, path);
+      if (route === 'repos/acme/widgets/pulls/7/reviews') {
+        if (fail.includes('reviews')) throw refused('Resource not accessible');
+        return page(reviews, path);
+      }
+      if (route === 'repos/acme/widgets/actions/artifacts') {
+        if (fail.includes('artifacts')) throw refused('Resource not accessible');
+        const named = artifacts.filter(({ name }) => name === decodeURIComponent(/name=([^&]*)/.exec(query)[1]));
+        return { total_count: named.length, artifacts: page(named, path) };
+      }
+      const who = /^repos\/acme\/widgets\/collaborators\/([^/]+)\/permission$/.exec(route)?.[1];
+      if (who) {
+        if (!(decodeURIComponent(who) in access)) throw refused('Must have push access to view collaborator permission.');
+        return { permission: access[decodeURIComponent(who)] };
+      }
+      throw new Error(`gh could not read them: Not Found (HTTP 404) for ${path}`);
+    },
+    graphql(query, { after } = {}) {
+      requests.push(`graphql after=${after ?? ''}`);
+      if (fail.includes('people')) throw refused('Resource not accessible');
+      const start = Number(after ?? 0);
+      const login = (who) => (who ? { user: { login: who } } : { user: null });
+      return {
+        pullRequest: {
+          headRefOid: peopleHead ?? head,
+          commits: {
+            pageInfo: { hasNextPage: start + 50 < commits.length, endCursor: String(start + 50) },
+            nodes: commits.slice(start, start + 50).map(({ authors, committer }) => ({ commit: { authors: { pageInfo: { hasNextPage: false }, nodes: authors.map(login) }, committer: login(committer) } })),
+          },
+        },
+      };
+    },
+  };
+}
+
 // Puts a `gh` on the PATH that answers from fakeGitHub(options), so the command line can be run without the network.
 // Returns the environment to pass to cliWith. The repo needs an origin remote on github.com.
-export function fakeGh(t, options) {
+// `make` names another stand-in from this file, such as fakePullRequest.
+export function fakeGh(t, options, make = 'fakeGitHub') {
   const directory = mkdtempSync(join(tmpdir(), 'teralyst-gh-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   writeFileSync(join(directory, 'answers.json'), JSON.stringify(options));
   writeFileSync(join(directory, 'shim.mjs'), `import { readFileSync } from 'node:fs';
-import { fakeGitHub } from ${JSON.stringify(import.meta.url)};
-const github = fakeGitHub(JSON.parse(readFileSync(${JSON.stringify(join(directory, 'answers.json'))}, 'utf8')));
+import { ${make} as fake } from ${JSON.stringify(import.meta.url)};
+const github = fake(JSON.parse(readFileSync(${JSON.stringify(join(directory, 'answers.json'))}, 'utf8')));
 const [, ...args] = process.argv.slice(2);
 try {
   if (args[0] === 'graphql') {
