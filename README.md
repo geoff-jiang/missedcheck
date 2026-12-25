@@ -83,6 +83,7 @@ to undo it. If a fact can't be read, the answer is "unknown" and nothing is sugg
 | `stop-hidden-flakes` | Tests pass on a retry and nobody is told |
 | `fix-needs-failing-test` | Many bug fixes merge without a test |
 | `freeze-old-problems` | ESLint or Oxlint lets lint pass with many warnings, and no file holds the old ones |
+| `ban-pattern` | Never suggested by `suggest`: an agent raises it when a review comment repeats. `suggest --only ban-pattern` prints the steps |
 | `quiet-check` | Lint, types and tests have no single command |
 | `one-command-setup` | The app needs a database or many variables, and nothing sets it up |
 | `show-your-work` | Screen changes merge without a picture |
