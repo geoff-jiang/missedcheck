@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFacts } from '../src/facts.mjs';
-import { choose, formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
+import { choose, formatAll, formatOnly, formatSuggestion, suggest, suggestOnly } from '../src/suggest.mjs';
 import requireChecks from '../src/playbooks/require-checks.mjs';
 import { playbooks } from '../src/playbooks/index.mjs';
 import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, pullRequestJobs, write, writeWorkflow } from './helpers.mjs';
@@ -9,8 +9,8 @@ import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, p
 const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github: fakeGitHub(options) }));
 const checks = { test: 'npm test', lint: 'npm run lint' };
 
-test('the nine playbooks are listed in order, each with the same shape', () => {
-  assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'fix-needs-failing-test', 'quiet-check', 'one-command-setup', 'show-your-work', 'safe-migrations']);
+test('the playbooks are listed in order, each with the same shape', () => {
+  assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'protect-the-tests', 'fix-needs-failing-test', 'freeze-old-problems', 'ban-pattern', 'quiet-check', 'one-command-setup', 'show-your-work', 'boundaries', 'safe-migrations', 'dependency-wait', 'check-before-finishing', 'no-new-any', 'smaller-prs']);
   for (const playbook of playbooks) {
     assert.deepEqual(Object.keys(playbook).sort(), ['after', 'cost', 'detect', 'name', 'proof', 'steps', 'title', 'undo']);
     for (const name of playbook.after) assert.ok(playbooks.some((other) => other.name === name), `${playbook.name} waits for ${name}`);
@@ -239,4 +239,17 @@ test('a gate in front of a workflow that is called covers the jobs in it', (t) =
   writeWorkflow(repo, 'ci.yml', { ...ci, jobs: { ...ci.jobs, [gate.id]: { if: 'always()', needs: gate.needs, 'runs-on': 'ubuntu-latest', steps: [{ run: 'exit 1' }] } } });
   commitAll(repo, 'Add the gate');
   assert.equal(detect(repo, { required: { rules: [gate.id] } }).applies, false);
+});
+
+test('--only prints one playbook, and its steps whenever the check could fill them in', (t) => {
+  const repo = pullRequestFixture(t, checks);
+  const applies = suggestOnly(repo, 'require-checks', { github: fakeGitHub({}) });
+  assert.equal(applies.status, 'applies');
+  assert.match(formatOnly(applies), /## Steps for your coding agent\n\n1\. /);
+  const not = suggestOnly(repo, 'require-checks', { github: fakeGitHub({ required: { rules: ['test', 'lint'] } }) });
+  assert.match(formatOnly(not), /This does not apply: .*\n$/);
+  assert.doesNotMatch(formatOnly(not), /## Steps/);
+  assert.match(formatOnly({ ...applies, status: 'unknown', reason: 'counting needs a lint run' }), /could not be decided: counting needs a lint run\. The steps are here[\s\S]*## Steps/);
+  assert.throws(() => suggestOnly(repo, 'nope', { github: fakeGitHub({}) }), /Unknown playbook\. Choose one of: require-checks, /);
+  assert.match(cli(repo, 'suggest', '--only', 'require-checks', '--all').stderr, /--only applies to suggest, without/);
 });

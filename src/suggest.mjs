@@ -43,6 +43,25 @@ export function choose(facts, list, all) {
 
 export const suggest = (directory, { ref, all = false, github } = {}) => choose(readFacts(directory, { ref, github }), playbooks, all);
 
+// One playbook by name, for an agent that decides what files cannot show. Steps are included whenever the check could fill them in.
+export function suggestOnly(directory, name, { ref, github } = {}) {
+  const playbook = playbooks.find((each) => each.name === name);
+  if (!playbook) throw new Error(`Unknown playbook. Choose one of: ${playbooks.map((each) => each.name).join(', ')}`);
+  const facts = readFacts(directory, { ref, github });
+  const { results: [result] } = choose(facts, [playbook, ...playbooks.filter((each) => playbook.after.includes(each.name))], true);
+  const { fill } = result.status === 'applies' ? {} : playbook.detect(facts);
+  const { title, cost } = playbook;
+  return { revision: facts.source.revision, ...result, ...(fill && { title, cost, steps: playbook.steps(fill), proof: playbook.proof(fill), undo: playbook.undo(fill) }) };
+}
+
+export function formatOnly({ revision, name, title, status, reason, why, waitingFor, steps, proof, undo, cost }) {
+  const head = `# ${title}\n\nRevision ${revision.slice(0, 7)}. Playbook \`${name}\`. Read-only: nothing has been changed.\n\n`;
+  const wait = waitingFor?.length ? `Do ${waitingFor.map((other) => `\`${other}\``).join(', ')} first.\n\n` : '';
+  if (status === 'applies') return `${head}${wait}${suggestionSections({ why, steps, proof, undo, cost })}\n`;
+  const verdict = `${status === 'unknown' ? 'This could not be decided' : 'This does not apply'}: ${reason}`;
+  return steps ? `${head}${suggestionSections({ why: [`${verdict}. The steps are here in case you or the team decide otherwise.`], steps, proof, undo, cost })}\n` : `${head}${verdict}.\n`;
+}
+
 const numbered = (steps) => steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
 const reasons = (results) => results.map(({ name, status, reason, waitingFor }) => (waitingFor?.length
   ? `- \`${name}\` applies, but only after ${waitingFor.map((other) => `\`${other}\``).join(', ')} stops applying`

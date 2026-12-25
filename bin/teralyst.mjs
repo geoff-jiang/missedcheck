@@ -8,7 +8,7 @@ import { formatAdvice, formatAudit } from '../src/format.mjs';
 import { formatGuide, formatHandoff, readGuide } from '../src/guide.mjs';
 import { formatStatus, readStatus } from '../src/status.mjs';
 import { formatOpened, openSuggestion, weeklyWorkflow } from '../src/issues.mjs';
-import { formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
+import { formatAll, formatOnly, formatSuggestion, suggest, suggestOnly } from '../src/suggest.mjs';
 
 const usage = `Usage: teralyst <command> [checkout] [options]
 
@@ -38,6 +38,7 @@ Options:
   --edit <command>     Check to run on each edited file; the path is added at the end
   --keep-existing      Keep a finish hook the repository already has
   --all                With suggest: list every playbook as applies, does not apply or unknown
+  --only <playbook>    With suggest: print one playbook, whether or not it comes first
   --open               With suggest: open the best suggestion as a GitHub issue, if the team has not answered it
   --pin <sha>          With suggest --workflow: the Teralyst commit to install (default: the newest)
   --json               Print the audit, status or suggestion as JSON
@@ -58,6 +59,7 @@ function main() {
     edit: { type: 'string' },
     'keep-existing': { type: 'boolean' },
     all: { type: 'boolean' },
+    only: { type: 'string' },
     open: { type: 'boolean' },
     pin: { type: 'string' },
     json: { type: 'boolean' },
@@ -73,6 +75,7 @@ function main() {
   if (!['start', 'suggest', 'status', 'handoff', 'audit', 'patch', 'hook', 'history', 'advice'].includes(command) || extra.length) throw new Error(`Unknown command\n\n${usage}`);
   if (values.json && !['audit', 'status', 'suggest'].includes(command)) throw new Error('--json only applies to audit, status and suggest');
   if (values.all && command !== 'suggest') throw new Error('--all only applies to suggest');
+  if (values.only !== undefined && (command !== 'suggest' || values.all || values.open || values.workflow)) throw new Error('--only applies to suggest, without --all, --open or --workflow');
   if (values.workflow !== undefined && !['patch', 'suggest'].includes(command)) throw new Error('--workflow only applies to patch and suggest');
   if ((values.open || values.pin !== undefined) && command !== 'suggest') throw new Error('--open and --pin only apply to suggest');
   if (values.pin !== undefined && !values.workflow) throw new Error('--pin only applies to suggest --workflow');
@@ -106,6 +109,11 @@ function main() {
   if (command === 'suggest' && values.open) {
     const done = openSuggestion(directory, { ref: values.ref });
     process.stdout.write(formatOpened(done, done.result.suggestion ? undefined : formatSuggestion(done.result)));
+    return;
+  }
+  if (command === 'suggest' && values.only !== undefined) {
+    const result = suggestOnly(directory, values.only, { ref: values.ref });
+    process.stdout.write(values.json ? `${JSON.stringify(result, null, 2)}\n` : formatOnly(result));
     return;
   }
   if (command === 'suggest') {
