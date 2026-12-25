@@ -1,5 +1,5 @@
 // Does a fix bring a test that fails without the fix?
-// Usage: node check-regression-test.mjs <base>   (run in a clean checkout of the PR)
+// Usage: node regression-check.mjs <base>   (run in a clean checkout of the PR)
 // Exit: 0 proven, 1 not proven, 2 could not check.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

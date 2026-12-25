@@ -28,7 +28,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "prepublishOnly": "npm test"
   },
   "dependencies": {
