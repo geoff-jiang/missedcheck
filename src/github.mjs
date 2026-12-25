@@ -26,8 +26,9 @@ export function readRequired(rest, { owner, name }, branch) {
 }
 
 // { branch, required, reviews }: whether a rule on the branch requires code owner review, and whether any rule requires reviews at all.
-// { unavailable } when this plan has no rules for a private repository. Throws when GitHub refuses a call, or when
-// classic branch protection may exist that only an admin can read.
+// { unavailable } when this plan has no rules for a private repository. Throws when GitHub refuses a call.
+// `unreadable` means the branch is protected, rules do not require it, and classic protection, which only an admin
+// (or a token with the Administration permission, never the workflow token) can read, might.
 export function readOwnerReview(rest, { owner, name }, branch) {
   const path = `repos/${owner}/${name}`;
   const ref = encodeURIComponent(branch);
@@ -40,14 +41,16 @@ export function readOwnerReview(rest, { owner, name }, branch) {
   }
   const rules = all.filter(({ type }) => type === 'pull_request').map(({ parameters }) => parameters);
   let classic;
+  let blind = false;
   try {
     classic = rest(`${path}/branches/${ref}/protection`).required_pull_request_reviews;
   } catch (error) {
     // 404 means both "not protected" and "you may not look", and rules mark a branch as protected too.
     if (!/HTTP (?:403|404)/.test(error.message)) throw error;
-    if (!all.length && rest(`${path}/branches/${ref}`).protected) throw new Error('the branch is protected, but only an admin can read how');
+    blind = Boolean(rest(`${path}/branches/${ref}`).protected);
   }
-  return { branch, required: [...rules, classic ?? {}].some((rule) => rule.require_code_owner_review || rule.require_code_owner_reviews), reviews: rules.length > 0 || Boolean(classic) };
+  const required = [...rules, classic ?? {}].some((rule) => rule.require_code_owner_review || rule.require_code_owner_reviews);
+  return { branch, required, reviews: rules.length > 0 || Boolean(classic), unreadable: blind && !required };
 }
 
 const pullRequestsQuery = `query($owner: String!, $name: String!, $after: String) {

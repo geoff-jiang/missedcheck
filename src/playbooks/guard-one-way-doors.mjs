@@ -127,6 +127,9 @@ export default {
       return { applies: false, because: 'GitHub does not offer code owners or branch rules for a private repository on this plan, so no owner could be asked or required' };
     }
     const open = doors.filter(({ unowned }) => unowned.length);
+    if (!open.length && review.unreadable) {
+      return { unknown: `every hard-to-undo path has an owner, but ${code(branch)} is protected and this tool cannot read the classic branch protection, so it cannot tell whether it requires code owner review (it needs the Administration permission)` };
+    }
     if (!open.length && review.required) return { applies: false, because: `every hard-to-undo path has an owner in ${code(location)}, and ${code(branch)} requires code owner review` };
 
     const total = open.reduce((sum, { unowned }) => sum + unowned.length, 0);
@@ -135,9 +138,10 @@ export default {
       open.length
         ? `${plural(total, 'file')} that are hard to undo ${total === 1 ? 'has' : 'have'} no owner${location ? ` in ${code(location)}` : ' because the repository has no CODEOWNERS file'}: ${where}.`
         : `Every hard-to-undo path has an owner in ${code(location)}, but a pull request can still merge without them.`,
-      review.required ? `${code(branch)} already requires code owner review.` : `${code(branch)} does not require code owner review, so an owner is asked but not needed.`,
+      review.required ? `${code(branch)} already requires code owner review.` : review.unreadable ? `${code(branch)} is protected, and this tool cannot read whether that protection requires code owner review.` : `${code(branch)} does not require code owner review, so an owner is asked but not needed.`,
       `${plural(counts.size, 'person', 'people')} merged or reviewed in the last ${merged.length} merged pull requests, so someone other than the author can approve.`,
     ];
+    const example = (open[0] ?? doors[0]).files;
     const template = files.find((path) => templateFile.test(path));
     let asks = false;
     try {
@@ -146,10 +150,10 @@ export default {
     const fill = {
       branch, location, others: ownerFiles.filter((path) => path !== location && files.includes(path)), doors, open, review,
       people: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([person, count]) => ({ person, count })),
-      template, asks, example: (open[0] ?? doors[0]).files.at(-1), ruleset: ruleset(branch),
+      template, asks, example: example.findLast((file) => /\.(?:sql|[cm]?[jt]s|py|rb|go|tf|ya?ml|proto)$/.test(file)) ?? example.at(-1), ruleset: ruleset(branch),
     };
     const unowned = [...new Set(open.map(({ kind }) => kind))];
-    return { applies: true, why, key: `${open.length ? `unowned ${unowned.join(' ')}` : 'owned'}${review.required ? '' : ', owner review off'}`, fill };
+    return { applies: true, why, key: `${open.length ? `unowned ${unowned.join(' ')}` : 'owned'}${review.required ? '' : review.unreadable ? ', owner review unknown' : ', owner review off'}`, fill };
   },
 
   steps({ branch, location, others, doors, open, review, people, template, asks, ruleset: json }) {
@@ -158,8 +162,10 @@ export default {
     const lines = [...open.map(({ pattern }) => `${pattern} @owner`), `/${target} @owner`, '/teralyst.json @owner'];
     return [
       `List the paths in this repository that cannot be undone with ${code('git revert')}, and ask the person which ones truly are. This tool found these ${open.length ? 'without an owner' : 'with owners'}${doors.length > shown && !open.length || open.length > shown ? `, ${shown} of ${(open.length ? open : doors).length}` : ''}:\n${listing.join('\n')}\n   It matches folder names, so it also lists some that are not: a screen, a test or a translation in an ${code('auth')} folder. Keep a path only if a mistake there cannot be taken back, such as a dropped column, a changed login rule, a secret in a workflow or a published API. Keep the list short, or owners start approving without reading. Ask who owns each one${people.length ? `. People who merged or reviewed lately: ${people.map(({ person, count }) => `${code(person)} (${count})`).join(', ')}` : ''}. An owner cannot approve their own pull request, so name a team (${code('@org/team')}) when the repository is in an organization.`,
-      `${location ? `Edit ${code(location)}, which is the file GitHub uses${others.length ? `. ${list(others)} will be ignored, so merge it into ${code(location)} and delete it` : ''}` : `There is no CODEOWNERS file, so create ${code(target)}`}. Add these lines at the end, one per kept path, with the owner the person named in place of ${code('@owner')}. The last matching line wins, so they must come after any ${code('*')} line, and a line without an owner takes ownership away, so never leave one empty:\n${indent(block(lines.join('\n')))}\n   Only the paths the person kept.${open.some(({ files, unowned }) => unowned.length < files.length) ? ' A path listed as "x of y files" is partly owned already: put its line above the lines that own part of it, so those keep winning.' : ''} Then check that every owner is accepted: ${code('gh api repos/{owner}/{repo}/codeowners/errors?ref=<branch>')} must list no errors, and each owner needs write access. Open a pull request into ${code(branch)}, because GitHub reads CODEOWNERS from the branch a pull request goes into.`,
+      `${location ? `Edit ${code(location)}, which is the file GitHub uses${others.length ? `. ${list(others)} will be ignored, so merge it into ${code(location)} and delete it` : ''}` : `There is no CODEOWNERS file, so create ${code(target)}`}. Add these lines at the end, one per kept path, with the owner the person named in place of ${code('@owner')}. The last matching line wins, so they must come after any ${code('*')} line, and a line without an owner takes ownership away, so never leave one empty:\n${indent(block(lines.join('\n')))}\n   ${open.some(({ files, unowned }) => unowned.length < files.length) ? 'A path listed as "x of y files" is partly owned already: put its line above the lines that own part of it, so those keep winning. ' : ''}Then check that every owner is accepted: ${code('gh api repos/{owner}/{repo}/codeowners/errors?ref=<your branch>')} must list no errors, and each owner needs write access. Open a pull request into ${code(branch)}, because GitHub reads CODEOWNERS from the branch a pull request goes into.`,
       review.required ? `${code(branch)} already requires code owner review, so the admin has nothing to change.`
+        : review.unreadable
+          ? `The admin looks in Settings → Branches and Settings → Rules → Rulesets, because this tool could not read the classic branch protection on ${code(branch)}. If "Require review from Code Owners" is already on, there is nothing to change. If a rule requires pull request reviews, tick it there; if none does, import this ruleset:\n${indent(block(JSON.stringify(json, null, 2), 'json'))}`
         : review.reviews
           ? `The admin ticks "Require review from Code Owners" in the existing rule that requires pull request reviews on ${code(branch)}: Settings → Rules → Rulesets, or Settings → Branches. Do not add a second rule.`
           : `The admin turns on code owner review. No rule on ${code(branch)} asks for reviews yet. Write this ruleset as JSON, show it to the person, and do not apply it. Owners are asked for the paths they own and nobody else is required to review:\n${indent(block(JSON.stringify(json, null, 2), 'json'))}\n   The admin applies it in Settings → Rules → Rulesets → New ruleset → Import a ruleset, or with ${code('gh api --method POST repos/{owner}/{repo}/rulesets --input ruleset.json')}. As written nobody can bypass it, not even admins; add them to ${code('bypass_actors')} only if the team asks.`,
@@ -170,7 +176,7 @@ export default {
 
   proof({ branch, example, review }) {
     const mark = commentIn(example);
-    return `After the CODEOWNERS change is in ${code(branch)}, run ${code(`git switch -c teralyst-proof-doors ${branch}`)} and add a line ${code(`${mark}check`)} to ${code(example)}. Commit, push, open a draft pull request into ${code(branch)}, and mark it ready, because GitHub does not ask owners to review a draft. Expected: ${code('gh pr view --json reviewRequests,mergeStateStatus')} names the owner under ${code('reviewRequests')} and gives ${code('mergeStateStatus')} ${code('BLOCKED')}${review.required ? '' : ' once the admin has turned code owner review on'}. If the owner opened the pull request they are not asked, so use someone else's account. Close the pull request without merging and delete the branch.`;
+    return `After the CODEOWNERS change is in ${code(branch)}, run ${code(`git switch -c teralyst-proof-doors ${branch}`)} and add a line ${code(`${mark}check`)} to ${code(example)}. Commit, push, open a draft pull request into ${code(branch)}, and mark it ready, because GitHub does not ask owners to review a draft. Expected: ${code('gh pr view --json reviewRequests,mergeStateStatus')} names the owner under ${code('reviewRequests')} and gives ${code('mergeStateStatus')} ${code('BLOCKED')}${review.required ? '' : ' once the admin has turned code owner review on'}. If the owner opened the pull request, GitHub neither asks them nor blocks the merge, so open it from someone else's account. Close the pull request without merging and delete the branch.`;
   },
 
   undo({ location, review }) {

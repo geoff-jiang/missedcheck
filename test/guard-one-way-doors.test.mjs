@@ -187,8 +187,16 @@ test('what cannot be read is unknown, never a suggestion', (t) => {
   const repo = repoWith(t, { 'migrations/1.sql': 'x' });
   assert.match(guard.detect(readFacts(repo)).unknown, /who merged or reviewed pull requests could not be read: this checkout has no origin remote/);
   assert.match(detect(repo, { plan: 'refused' }).unknown, /^the branch rules could not be read: gh could not read them: Resource not accessible/);
-  assert.match(detect(repo, { marked: true }).unknown, /the branch is protected, but only an admin can read how/);
-  assert.equal(detect(repo, { marked: true, rules: [{ type: 'deletion' }] }).applies, true);
+  // The workflow token cannot read classic branch protection, so a protected branch with no rule that asks is not a "no".
+  const blind = detect(repo, { marked: true, rules: [{ type: 'deletion' }] });
+  assert.equal(blind.key, 'unowned migrations, owner review unknown');
+  assert.match(blind.why[1], /protected, and this tool cannot read whether that protection requires code owner review/);
+  assert.match(guard.steps(blind.fill)[2], /could not read the classic branch protection on `main`.*import this ruleset/s);
+  assert.equal(detect(repo, { marked: true, rules: ownerRule(true) }).key, 'unowned migrations');
+  write(repo, '.github/CODEOWNERS', '*  @acme/all\n');
+  commitAll(repo, 'Owned');
+  assert.match(detect(repo, { marked: true }).unknown, /cannot read the classic branch protection.*Administration permission/);
+  assert.equal(detect(repo, { marked: false }).key, 'owned, owner review off');
 });
 
 test('the pull request template: kept and added to, or already asking, or created', (t) => {
