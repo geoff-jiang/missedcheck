@@ -10,7 +10,7 @@ import { code, plain } from './markdown.mjs';
 const pageLimit = 30;
 
 // Every page of a list. Throws when there are more than `pageLimit` pages, or with `cut` returns what GitHub would give.
-function readPages(rest, path, { key, cut = false } = {}) {
+export function readPages(rest, path, { key, cut = false } = {}) {
   const items = [];
   for (let page = 1; ; page += 1) {
     const found = rest(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`);

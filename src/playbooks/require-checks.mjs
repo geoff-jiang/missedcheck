@@ -33,13 +33,14 @@ function gateFor(file, jobs, taken) {
   return { file, id, needs: [...new Set(jobs.map(({ top }) => top))] };
 }
 
-function ruleset(branch, contexts) {
+// `integrationId` ties each check to the app that must report it, such as 15368 for GitHub Actions.
+export function ruleset(branch, contexts, { name = 'Require checks', integrationId } = {}) {
   return {
-    name: 'Require checks',
+    name,
     target: 'branch',
     enforcement: 'active',
     conditions: { ref_name: { include: [`refs/heads/${branch}`], exclude: [] } },
-    rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: contexts.map((context) => ({ context })) } }],
+    rules: [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: contexts.map((context) => (integrationId ? { context, integration_id: integrationId } : { context })) } }],
     bypass_actors: [],
   };
 }
