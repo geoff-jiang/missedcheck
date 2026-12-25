@@ -33,7 +33,7 @@ check_env() {
   [ -f "$ENV_FILE" ] || { problem "$ENV_FILE does not exist" "run scripts/setup, which copies $ENV_EXAMPLE"; return; }
   local missing
   missing=$(comm -23 <(names "$ENV_EXAMPLE") <(names "$ENV_FILE") | tr '\n' ' ')
-  [ -z "$missing" ] || problem "$ENV_FILE has no value for: $missing" "add each name to $ENV_FILE, copying the line from $ENV_EXAMPLE"
+  [ -z "$missing" ] || problem "$ENV_FILE does not name: $missing" "add each name to $ENV_FILE, copying the line from $ENV_EXAMPLE"
 }
 
 check_services() {

@@ -287,3 +287,20 @@ test('the step goes into the workflow that has the lint job, not into the one th
   commitAll(repo, 'Called lint');
   assert.deepEqual(detect(repo).fill.job, { file: '.github/workflows/lint.yml', id: 'lint', runs: ['lint'] });
 });
+
+test('a script of a folder that is no workspace exists, for the playbook and for the script', (t) => {
+  const repo = project(t);
+  write(repo, 'apps/web/package.json', JSON.stringify({ scripts: { dev: 'vite' } }));
+  assert.deepEqual(dead(repo, 'Run `cd apps/web && npm run dev`.\n'), []);
+  assert.deepEqual(dead(repo, 'Run `cd apps/web && npm run deploy`.\n'), ['AGENTS.md:1 npm run deploy']);
+  git(repo, 'rm', '-q', 'package.json', 'apps/web/package.json');
+  commitAll(repo, 'No manifest');
+  assert.match(detect(repo).because, /^every path the instruction files name exists \(there is no package\.json to compare scripts with\)/);
+});
+
+test('the script also checks when it is run through a symlink', (t) => {
+  const repo = project(t);
+  dead(repo, 'See `src/gone.ts`.\n');
+  symlinkSync(script, join(repo, 'check.mjs'));
+  assert.equal(run(repo, process.execPath, ['check.mjs']).status, 1);
+});

@@ -18,6 +18,9 @@ export function block(text, language = '') {
 }
 
 // A path from the repository inside a printed shell command, such as app/[locale]/page.tsx.
-export const shell = (path) => (/^[\w./@:-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+export function shell(text) {
+  const path = text.startsWith('-') ? `./${text}` : text; // A leading dash would be read as an option.
+  return /^[\w./@:-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
+}
 
 export const indent = (text, spaces = 3) => text.replace(/^(?=.)/gm, ' '.repeat(spaces));

@@ -28,7 +28,9 @@ const list = (items, most = 4) => `${items.slice(0, most).map((item) => code(ite
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stripComments = (text) => text.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (part) => (part[0] === '"' ? part : '')).replace(/,(\s*[}\]])/g, '$1');
 
-function runner(manager, script, pkg) {
+function runner(manager, name, workspace) {
+  const script = shell(name);
+  const pkg = workspace && shell(workspace);
   if (!pkg) return `${manager} run ${script}`;
   return { pnpm: `pnpm --filter ${pkg} run ${script}`, yarn: `yarn workspace ${pkg} run ${script}`, bun: `bun run --filter ${pkg} ${script}` }[manager] ?? `npm run ${script} -w ${pkg}`;
 }

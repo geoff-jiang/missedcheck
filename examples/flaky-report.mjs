@@ -2,16 +2,25 @@
 // Usage: node flaky-report.mjs <quarantine.json> [<report.json>]
 // A quarantine entry is { "test": "<file> > <describe> > <title>", "owner": "...", "expires": "YYYY-MM-DD" }.
 // The file is relative to the config's testDir, as the summary shows it. A quarantined test still runs and its result still shows. Without a report only the expiry is checked.
-// Exit: 0 fine, 1 an entry has expired or is incomplete, 2 the report could not be read.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+// Exit: 0 fine, 1 an entry has expired, is incomplete or ends more than 30 days from now, 2 the list or the report could not be read.
+import { appendFileSync, readFileSync } from "node:fs";
 
 const [listFile, reportFile] = process.argv.slice(2);
 const today = new Date().toISOString().slice(0, 10);
 const cell = (text) => String(text ?? "").replace(/\u001b\[[\d;]*m/g, "").replace(/\s+/g, " ").replace(/[|`<]/g, "\\$&").slice(0, 160);
 const lines = [];
 
-const entries = listFile && existsSync(listFile) ? JSON.parse(readFileSync(listFile, "utf8")) : [];
-const state = (entry) => (!entry.owner || !/^\d{4}-\d{2}-\d{2}$/.test(entry.expires ?? "") ? "incomplete" : entry.expires < today ? "expired" : "ok");
+// A day more than 30, because it is already tomorrow somewhere.
+const furthest = new Date(Date.now() + 31 * 864e5).toISOString().slice(0, 10);
+let entries;
+try {
+  entries = JSON.parse(readFileSync(listFile, "utf8"));
+  if (!Array.isArray(entries)) throw new Error("it is not a list");
+} catch (error) {
+  console.error(`Cannot read the quarantine list ${listFile}: ${error.message}. An empty list is [].`);
+  process.exit(2);
+}
+const state = (entry) => (!entry.owner || !/^\d{4}-\d{2}-\d{2}$/.test(entry.expires ?? "") ? "incomplete" : entry.expires < today ? "expired" : entry.expires > furthest ? "more than 30 days long" : "ok");
 const broken = entries.filter((entry) => state(entry) !== "ok");
 
 if (reportFile) {
