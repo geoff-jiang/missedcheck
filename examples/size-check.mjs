@@ -22,11 +22,21 @@ export const countLines = (files) => files.filter(({ filename }) => !lockfile.te
 
 const later = (a, b) => Date.parse(a) > Date.parse(b);
 
+// When a branch got the commit it has now, from the runs of its pull request: the start of the newest unbroken row of runs on that commit.
+// An earlier push of the same commit does not count: someone could get another commit approved and then push the old one back.
+export function pushedAt(runs, sha) {
+  const newest = [...runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const other = newest.findIndex((entry) => entry.head_sha !== sha);
+  return newest.slice(0, other < 0 ? undefined : other).at(-1)?.created_at;
+}
+
 // Who approved a change that is over the limit, from the timeline of its pull request: the person who added the label last, if they are not the author,
 // are not a bot, added it after the last push (`pushed`, a time) and `writes(login)` says they have write access. Anything else is not an approval.
 export function approvedBy(timeline, { label, author, pushed, writes }) {
   let current;
   for (const event of [...timeline].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    // Another base branch makes it another change.
+    if (event.event === "base_ref_changed") current = undefined;
     if (event.label?.name !== label) continue;
     if (event.event === "labeled") current = event;
     else if (event.event === "unlabeled") current = undefined;
@@ -99,13 +109,11 @@ function approval(head, label, number) {
   };
   const pull = api(`repos/${repo}/pulls/${number}`);
   if (git("rev-parse", head).trim() !== pull.head.sha) throw new Error("the pull request has a newer commit than the one checked. Run it again");
-  const runs = pages(`repos/${repo}/actions/runs?head_sha=${pull.head.sha}`, "workflow_runs");
-  // The first run of this commit started when it was pushed.
-  const pushed = runs.map(({ created_at: at }) => at).sort()[0];
+  const runs = pages(`repos/${repo}/actions/runs?event=pull_request_target&branch=${encodeURIComponent(pull.head.ref)}`, "workflow_runs");
   return approvedBy(pages(`repos/${repo}/issues/${number}/timeline`), {
     label,
     author: pull.user.login,
-    pushed,
+    pushed: pushedAt(runs, pull.head.sha),
     writes: (login) => ["admin", "maintain", "write"].includes(api(`repos/${repo}/collaborators/${encodeURIComponent(login)}/permission`).permission),
   });
 }

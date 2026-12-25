@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { approvedBy, countLines, generated, lockfile, spreadOf } from '../examples/size-check.mjs';
+import { approvedBy, pushedAt, countLines, generated, lockfile, spreadOf } from '../examples/size-check.mjs';
+import * as weakened from '../examples/weakened-checks.mjs';
 import { changedLines, generated as laneGenerated, lockfile as laneLockfile, pickLane } from '../src/lanes.mjs';
 import { commitAll, fixture, git, run, write } from './helpers.mjs';
 
@@ -138,8 +139,8 @@ function labelled(t, { at = '2025-01-03T00:00:00Z', actor = { login: 'rev', type
   const { repo, base } = repoWithBranch(t, (repo) => write(repo, 'big.txt', lines(size)));
   const sha = git(repo, 'rev-parse', 'HEAD');
   const routes = {
-    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha }, user: { login: author } },
-    'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed }, { created_at: '2025-01-09T00:00:00Z' }] },
+    'repos/acme/widgets/pulls/7': { head: { sha: head ?? sha, ref: 'topic' }, user: { login: author } },
+    'repos/acme/widgets/actions/runs': { workflow_runs: [{ created_at: pushed, head_sha: sha }, { created_at: '2025-01-09T00:00:00Z', head_sha: sha }] },
     'repos/acme/widgets/issues/7/timeline': [{ event: 'labeled', created_at: at, label: { name: 'size-ok' }, actor }],
     'repos/acme/widgets/collaborators/rev/permission': { permission },
   };
@@ -195,4 +196,21 @@ test('spread prints the numbers of the last merged pull requests by people, coun
   const failing = run(repo, process.execPath, [script, 'spread'], undefined, fakeGh(t, {}));
   assert.equal(failing.status, 2);
   assert.match(failing.stdout, /^COULD NOT CHECK: the check itself failed/);
+});
+
+test('approval: an old commit that is pushed back, or another base branch, needs a new label', () => {
+  const runs = [['a', '01'], ['b', '02'], ['b', '03'], ['a', '04'], ['a', '05']].map(([head_sha, day]) => ({ head_sha, created_at: `2025-01-${day}T00:00:00Z` }));
+  assert.equal(pushedAt(runs, 'a'), '2025-01-04T00:00:00Z');
+  assert.equal(pushedAt(runs.slice(0, 3), 'b'), '2025-01-02T00:00:00Z');
+  assert.equal(pushedAt(runs, 'b'), undefined);
+  assert.equal(pushedAt([], 'a'), undefined);
+  const timeline = [
+    { event: 'labeled', created_at: '2025-01-03T00:00:00Z', label: { name: 'ok' }, actor: { login: 'rev', type: 'User' } },
+    { event: 'base_ref_changed', created_at: '2025-01-04T00:00:00Z' },
+  ];
+  assert.match(approvedBy(timeline, { label: 'ok', author: 'me', pushed: '2025-01-02T00:00:00Z', writes: () => true }).why, /nobody has added/);
+});
+
+test('both scripts judge an approval with the same code, as each has to work alone', () => {
+  for (const [name, own] of Object.entries({ approvedBy, pushedAt })) assert.equal(own.toString(), weakened[name].toString(), name);
 });

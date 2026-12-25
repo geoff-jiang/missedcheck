@@ -100,7 +100,7 @@ export default {
     const job_ = `name: Size check
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 permissions:
   contents: read
   pull-requests: read

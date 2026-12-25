@@ -145,7 +145,7 @@ test('the printed workflow runs the base copy of the script, never PR code, and 
   const steps = smaller.steps(detect(repoWith(t), crowd(30, 15)).fill);
   assert.match(steps[2], /Then add `\.github\/workflows\/size-check\.yml`\./);
   const workflow = printed(steps, 2);
-  assert.deepEqual(workflow.on.pull_request_target.types, ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled']);
+  assert.deepEqual(workflow.on.pull_request_target.types, ['opened', 'synchronize', 'reopened', 'edited', 'labeled', 'unlabeled']);
   assert.deepEqual(workflow.permissions, { contents: 'read', 'pull-requests': 'read', issues: 'read', actions: 'read' });
   const [checkout, fetch, check] = workflow.jobs['size-check'].steps;
   assert.deepEqual(checkout.with, { 'fetch-depth': 0 });
