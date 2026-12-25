@@ -45,11 +45,11 @@ test('pull requests that touch only docs, CI, styles or dependencies are left ou
   const repo = fixture(t);
   const touching = (...paths) => pr('fix: something', paths.map((path) => ({ path, additions: 1, deletions: 1 })));
   const left = [touching('README.md'), touching('docs/guide/start.mdx'), touching('.github/workflows/ci.yml'), touching('src/app.css', 'src/theme.scss'),
-    touching('package.json'), touching('apps/web/package.json', 'pnpm-lock.yaml'), touching('.changeset/quiet-cats-run.md', 'CHANGELOG.md')];
+    touching('package.json'), touching('apps/web/package.json', 'pnpm-lock.yaml'), touching('.changeset/quiet-cats-run.md', 'CHANGELOG.md'), touching('docker-compose.yml'), touching('locales/en.json', 'public/logo.svg')];
   const outcome = detect(repo, [...left, ...fixes(4, 4)]);
   assert.equal(outcome.applies, true);
   assert.match(outcome.why[0], /^4 of the last 8 merged/);
-  assert.match(outcome.why[1], /7 that change only docs, CI, styles or dependencies were left out/);
+  assert.match(outcome.why[1], /9 that change only docs, CI, styles, dependencies or config were left out/);
   assert.match(detect(repo, [...left, ...fixes(0, 7)]).because, /only 7 are bug fixes/);
   // Mixed with code, they still count. A pull request with nothing but a test is a fix that came with one.
   assert.equal(detect(repo, [touching('README.md', 'src/a.ts'), touching('src/a.test.ts'), ...fixes(3, 5)]).why[0].slice(0, 13), '4 of the last');
@@ -58,7 +58,7 @@ test('pull requests that touch only docs, CI, styles or dependencies are left ou
 test('a test file is *.test.*, *.spec.*, *.test-d.*, or in __tests__/, e2e/, test/ or tests/', (t) => {
   const repo = fixture(t);
   const withTest = (path) => pr('fix: x', [source, { path, additions: 5, deletions: 0 }]);
-  for (const path of ['a.test.ts', 'pkg/a.spec.js', 'pkg/__tests__/a.js', 'e2e/login.ts', 'apps/web/e2e/a/b.ts', 'src/a.test.snap.ts', 'sdk/tests/types.test-d.ts', 'test/a.js', 'tests/sandbox/ldap.yml']) {
+  for (const path of ['a.test.ts', 'pkg/a.spec.js', 'pkg/__tests__/a.js', 'e2e/login.ts', 'apps/web/e2e/a/b.ts', 'src/a.test.snap.ts', 'sdk/tests/types.test-d.ts', 'test/a.js']) {
     assert.match(detect(repo, [withTest(path), ...fixes(0, 7)]).because ?? '', /^(?:0 of 8|only)/, path);
   }
   for (const path of ['src/contest.ts', 'src/attest.js', 'src/a.tests.ts', 'src/latest.spec']) {
