@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -290,10 +290,10 @@ test('a runner is chosen for each test: Vitest or Jest from where the nearest pa
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const [api, web] = calls(environment);
   const without = (call) => call.args.filter((arg) => !/^--(?:maxWorkers|outputFile)/.test(arg));
-  assert.equal(web.cwd, join(repo, 'packages/web'));
+  assert.equal(web.cwd, realpathSync(join(repo, 'packages/web')));
   assert.deepEqual(without(web), ['run', 'src/web.test.mjs', '--reporter=json']);
   assert.ok(web.args.includes('--maxWorkers=3'));
-  assert.equal(api.cwd, join(repo, 'packages/api'));
+  assert.equal(api.cwd, realpathSync(join(repo, 'packages/api')));
   assert.deepEqual(without(api), ['--runTestsByPath', 'test/deep/api.test.mjs', '--json']);
   // node --test has no stand-in: it ran for real, and its test is the third one that failed without the fix.
   assert.equal(calls(environment).length, 6, 'web and api each run with the fix, without it, and with it again');
