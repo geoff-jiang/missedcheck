@@ -57,6 +57,29 @@ test('it finds package.json and the settings of tools that check the code', () =
   assert.equal(weakenedChecks([entry('a.js', { status: 'renamed', previous_filename: 'jest.config.js', patch: undefined })]).length, 1);
 });
 
+test('a package.json that only changes versions, metadata or new scripts loosens nothing, and any other setting still counts', () => {
+  const flagged = (path, ...lines) => weakenedChecks([entry(path, { patch: ['@@ -1 +1 @@', ...lines].join('\n') })]).length;
+  for (const lines of [
+    ['-  "version": "1.0.0",', '+  "version": "1.0.1",'],
+    ['-    "vitest": "^4.1.11"', '+    "vitest": "^5.0.3"', '+    "a": "workspace:^",', '+    "b": ">=6 <8.1 || ^9.0.0-rc.1",'],
+    ['+  "devDependencies": {', '+    "typescript": "~5.9.2"', '+  },'],
+    ['-  "packageManager": "yarn@4.12.0"', '+  "packageManager": "yarn@4.18.1"'],
+    ['+    "test:auth": "node tests/auth.test.mjs",'],
+  ]) assert.equal(flagged('package.json', ...lines), 0, lines.join(' '));
+  for (const lines of [
+    ['-    "test": "vitest run",', '+    "test": "exit 0 #",'],
+    ['-    "lint": "eslint .",'],
+    ['+    "pretest": "rm -rf test",'],
+    ['-    "eslint": "^9.0.0"', '+    "eslint": "npm:noop@1.0.0"'],
+    ['-    "branches": 90', '+    "branches": 10'],
+    ['+    "no-explicit-any": "off"'],
+    ['-  "version": "1.0.0",', '+  "version": "1.0.1",', '-    "types": "tsc --noEmit",', '+    "types": "tsc --noEmit || exit 0",'],
+  ]) assert.equal(flagged('package.json', ...lines), 1, lines.join(' '));
+  assert.equal(flagged('tsconfig.json', '-  // old note', '+  // new note', '-}', '+ }'), 0, 'comments and spacing');
+  assert.equal(flagged('tsconfig.json', '-  "strict": true,', '+  // "strict": true,'), 1, 'a setting that is commented out is gone');
+  assert.equal(weakenedChecks([entry('a.js', { status: 'renamed', previous_filename: 'jest.config.js', patch: '@@ -1 +1 @@\n-// a\n+// b' })]).length, 1, 'a config that is renamed away');
+});
+
 const script = fileURLToPath(new URL('../examples/weakened-checks.mjs', import.meta.url));
 const checkIn = (repo, ...args) => run(repo, process.execPath, [script, ...args]);
 const patchOf = (...lines) => `@@ -1 +1,${lines.length} @@\n${lines.join('\n')}`;

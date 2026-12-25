@@ -127,7 +127,8 @@ default branch, never in a pull request:
 A change gets the strictest lane of the files it touches. Files outside every area, one-way doors
 (`teralyst.json`, `.github`, code owners and your own list), changes over `sizeLimit` lines, and
 changes in which it sees a check deleted, skipped or loosened are always `person`, and so are files
-GitHub shows no lines of (except images, fonts and the like) and submodules. It reads patches with
+GitHub shows no lines of (except images, fonts and the like) and submodules. A `package.json` that
+only changes versions, metadata or adds a script doesn't count as loosened. It reads patches with
 fixed rules, so it stops honest mistakes and not someone who hides a skip on purpose. Lock files and
 generated files are not counted as lines. `teralyst check --pr 12` says which lane pull request 12 is
 in and what it still needs. Read-only, `--json` gives data, `--repo
@@ -138,7 +139,8 @@ how: plant the bug, watch the check fail on GitHub, remove the bug. `patch` and 
 for the two basics: tests that run on pull requests, and a finish check for your agent (below).
 
 **Remember.** Record what was proven in `adopted`, with a link to the failing run. A link to an
-Actions run is shown as such (it is not opened), and anything else as "shown by the team". `status` runs the check of
+Actions run is shown as such, and anything else as "shown by the team". Before an area can move to the
+`proof` lane, `status` opens the link, and the run must have failed. `status` runs the check of
 each playbook again 30 days later and says whether it is still in place. `teralyst history` collects
 past review comments, fixes, reverts and written rules, so your agent can suggest checks from what
 reviewers keep saying.

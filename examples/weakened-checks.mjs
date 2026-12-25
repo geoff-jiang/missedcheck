@@ -56,6 +56,30 @@ const configs = [
 const hooks = /(?:^|\/)\.husky\//;
 const isConfig = (path) => hooks.test(path) || configs.some((pattern) => pattern.test(path.replace(/^.*\//, "")));
 
+// What a package.json says that loosens no check: what describes the package, and plain versions. A package swapped for another one with `npm:` or a URL is not a version.
+// `type`, `types` and `main` are left out, because a script can have those names.
+const describes = /^(?:name|version|description|author|license|homepage|bugs|url|email|private|packageManager)$/;
+const version = /^"(?:(?:workspace|catalog):[^"]*|[~^<>=v\s]*\d+\.[\w.*+\s|<>=~^-]*|[~^<>=]+\d+|\*|latest)"$/;
+
+// Whether a patch to a settings file changes a setting. Comments and spacing do not. In a package.json neither do the lines above, or a script that was not there before.
+function changesSettings(path, patch) {
+  if (!patch) return true;
+  const lines = patchLines(patch).filter((text) => /^[+-]\s*(?!\/\/)\S/.test(text));
+  const side = (sign) => lines.filter((text) => text[0] === sign).map((text) => text.slice(1).replace(/\s+/g, "")).join("\n");
+  if (side("+") === side("-")) return false;
+  if (!/(?:^|\/)package\.json$/.test(path)) return true;
+  const entry = (text) => /^.\s*"([^"]+)"\s*:\s*(.+?),?\s*$/.exec(text) ?? [];
+  const removed = new Set(lines.filter((text) => text[0] === "-").map((text) => entry(text)[1]));
+  return lines.some((text) => {
+    const [, key, value] = entry(text);
+    if (!key) return !/^.[\s{}[\],]*$/.test(text);
+    // npm runs pre and post scripts by itself, around scripts that were already there.
+    const newScript = text[0] === "+" && !removed.has(key) && /^"\S+ .*"$/.test(value) && !/^(?:pre|post)/.test(key);
+    const section = /[dD]ependencies$/.test(key) && /^\{\s*\}?$/.test(value);
+    return !(describes.test(key) || version.test(value) || section || newScript);
+  });
+}
+
 // Where a coverage or mutation limit is set, and what one looks like: `lines: 80`, `"branches": 90`, `fail_under = 85`, `--cov-fail-under=90`.
 const limitFile = /(?:^|\/)(?:(?:vitest|vite|jest|karma|stryker|playwright|nyc|c8)[\w.-]*\.(?:[cm]?[jt]s|json|ya?ml)|\.(?:nycrc|c8rc|coveragerc)[\w.]*|\.?codecov\.ya?ml|package\.json|pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini)$/;
 const limitKey = /\b(lines|statements|functions|branches|thresholds?|break|target|fail[_-]under|minimum[_-]coverage)\b["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|--(?:cov-)?(fail[_-]under)[=\s]+(\d+(?:\.\d+)?)/gi;
@@ -137,7 +161,7 @@ export function weakenedChecks(files) {
     if (status === "removed" && testFile.test(path)) why.push("deletes a test file");
     else if (testFile.test(path) && emptied(patch)) why.push("empties a test file");
     else if (was && testFile.test(was) && !testFile.test(path)) why.push("renames a test file to a name that is not a test");
-    if (names.some(isConfig)) why.push("changes the settings of a package or of a tool that checks the code");
+    if (names.some(isConfig) && (was || changesSettings(path, patch))) why.push("changes the settings of a package or of a tool that checks the code");
     why.push(...[...new Set(silencersAdded(patch).map(({ kind }) => kind))].map((kind) => `adds ${kind}`));
     if (why.length) found.push({ path, why });
   }

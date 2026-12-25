@@ -294,11 +294,15 @@ test('what an area still needs before a person may move it', (t) => {
   const bar = (github) => eligibility(...open(repo, github)).find(({ path }) => path === 'src');
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [proof] })), {
     path: 'src', lane: 'person', to: 'proof', eligible: true,
-    met: ['the default branch requires checks', 'a playbook adopted here links to the Actions run that proved it', 'an unexpired proof artifact exists'], unmet: [], unknown: [],
+    met: ['the default branch requires checks', 'a playbook adopted here links to an Actions run that failed', 'an unexpired proof artifact exists'], unmet: [], unknown: [],
   });
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [{ ...proof, expired: true }] })).unmet, ['an unexpired proof artifact exists']);
   assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [{ ...proof, size_in_bytes: 0 }] })).unmet, ['an unexpired proof artifact exists']);
   assert.deepEqual(bar(fakeGitHub({ artifacts: [proof] })).unmet, ['the default branch requires checks']);
+  assert.deepEqual(bar(fakeGitHub({ ...required, artifacts: [proof], run: 'success' })).unmet, ['a playbook adopted here links to an Actions run that failed'], 'a run that passed proves nothing');
+  const deleted = bar(fakeGitHub({ ...required, artifacts: [proof], run: null }));
+  assert.deepEqual([deleted.eligible, deleted.unmet], [undefined, []]);
+  assert.match(deleted.unknown[0], /^whether the Actions run that a playbook links to failed could not be read: Not Found/);
   assert.equal(bar(fakeGitHub({ required: 'not offered', artifacts: [proof] })).eligible, false);
   const refused = bar(fakeGitHub({ required: 'refused', artifacts: [proof] }));
   assert.equal(refused.eligible, undefined, 'not knowing is not a no, and not a yes');
