@@ -1,8 +1,9 @@
 import { posix } from 'node:path';
 import { parse } from 'yaml';
+import { isBerry } from '../audit.mjs';
 import { isOwn } from '../facts.mjs';
 import { example } from '../examples.mjs';
-import { block, code, indent } from '../markdown.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
 
 const composeFile = /(?:^|\/)(?:docker-)?compose(?:[.-][\w.-]+)?\.ya?ml$/;
 // A compose file for production, hosting or tests is not how the team runs the app while working on it.
@@ -150,19 +151,20 @@ export default {
       schema: schemaLibraries.find((name) => dependencies.has(name)), devScript: ['dev', 'start'].find((name) => scripts[name]),
       versions: [...Object.entries(packages[0]?.manifest.engines ?? {}).map(([tool, range]) => `${tool} ${range}`), packages[0]?.manifest.packageManager?.split('+')[0], ...toolFiles.filter((path) => files.includes(path))].filter(Boolean),
       docs: files.filter((path) => /^(?:README|CONTRIBUTING)(?:\.\w+)?$/i.test(path)).sort().reverse(),
+      berry: isBerry(facts.source),
       devcontainer: devcontainers[0], claude: files.includes('.claude/settings.json'),
       checkout: files.filter((path) => path.startsWith('.github/workflows/')).map((path) => texts.get(path)).join('\n').match(/actions\/checkout@[\w.-]+/)?.[0] ?? 'actions/checkout@v7',
     };
     return { applies: true, why, key: `${evidence.map(({ kind }) => kind).join('+')}${seeded ? '' : '+no-seed'}`, fill };
   },
 
-  steps({ manager, composes, migrate, seed, seedFiles, databases, env, schema, devScript, versions, docs, devcontainer, claude, checkout }) {
+  steps({ manager, composes, migrate, seed, seedFiles, databases, env, schema, devScript, versions, docs, devcontainer, claude, checkout, berry }) {
     const start = devScript && (manager ? runner(manager, devScript) : devScript);
     const commands = (items) => items.map(({ name, dir, run }) => run ?? `${name} in ${dir}`);
     const [compose] = composes;
     const services = compose?.services.filter(({ image }) => datastore.test(image)) ?? [];
     const noHealthcheck = services.filter(({ healthcheck }) => !healthcheck).map(({ name }) => name);
-    const install = { npm: 'npm ci', yarn: 'yarn install --immutable' }[manager] ?? `${manager ?? 'the package manager'} install --frozen-lockfile`;
+    const install = { npm: 'npm ci', yarn: `yarn install ${berry ? '--immutable' : '--frozen-lockfile'}` }[manager] ?? `${manager ?? 'the package manager'} install --frozen-lockfile`;
     const workflow = `name: Fresh setup
 on:
   schedule:
@@ -186,23 +188,23 @@ jobs:
           curl --fail --silent --show-error --retry 60 --retry-delay 5 --retry-all-errors --output /dev/null http://localhost:3000/
       - if: failure()
         run: tail -n 50 app.log`;
-    const hook = '{ "hooks": { "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "\\"$CLAUDE_PROJECT_DIR\\"/scripts/setup doctor >/dev/null 2>&1 || \\"$CLAUDE_PROJECT_DIR\\"/scripts/setup" }] }] } }';
+    const hook = '{ "hooks": { "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "\\"$CLAUDE_PROJECT_DIR\\"/scripts/setup doctor >/dev/null 2>&1 || \\"$CLAUDE_PROJECT_DIR\\"/scripts/setup >/dev/null 2>&1" }] }] } }';
     return [
       `Start from a fresh clone in an empty folder, with only the tools the documentation names, and follow ${docs.length ? list(docs) : 'the documentation'} exactly. Write down every place you get stuck, every command that needed a guess and every manual step. These notes become the script, and what the documentation lacks goes in the pull request.${versions.length ? ` Versions the repository states: ${list(versions, 5)}.` : ''}`,
-      `Write ${code('scripts/setup')} from a copy of ${example('one-command-setup.sh')} and fill in the lines marked EDIT. It checks the tool versions, copies ${env ? code(env.file) : 'an env example'} to ${code('.env')} when there is no ${code('.env')}, installs with ${code(install)}, ${compose ? `starts ${list(services.map(({ name }) => name))} with ${code(`docker compose -f ${compose.file} up -d --wait`)}` : `starts the database. No compose file starts one for development, so write ${code('docker-compose.dev.yml')} with the services the app needs (it uses ${list(databases)})`}, ${migrate.length ? `migrates with ${list(commands(migrate), 3)} (use one that never asks a question)` : 'migrates (no migrate script was found, so use the command of the database package)'}, and seeds. Install first and check the environment straight after, because later commands need the variables. Run it twice: the second run must end the same way, with no duplicate rows and no error.${noHealthcheck.length ? ` ${list(noHealthcheck)} ${noHealthcheck.length === 1 ? 'has' : 'have'} no healthcheck in ${code(compose.file)}: add one, because ${code('--wait')} only waits for such a service to be running.` : ''}${env ? '' : ' No env example exists, so write one with every variable the app reads and a value that works on a local database.'} Use no real secrets or customer data: every value in the env example must work as it is.`,
+      `Write ${code('scripts/setup')} from a copy of ${example('one-command-setup.sh')} and fill in the lines marked EDIT. Make it executable and commit that, or every call below fails: ${code('chmod +x scripts/setup && git add --chmod=+x scripts/setup')}. It checks the tools, copies ${env ? code(env.file) : 'an env example'} to ${code('.env')} when there is no ${code('.env')}, installs with ${code(install)}, ${compose ? `starts ${list(services.map(({ name }) => name))} with ${code(`docker compose -f ${shell(compose.file)} up -d --wait`)}` : `starts the database. No compose file starts one for development, so write ${code('docker-compose.dev.yml')} with the services the app needs (it uses ${list(databases)})`}, ${migrate.length ? `migrates with ${list(commands(migrate), 3)} (use one that never asks a question)` : 'migrates (no migrate script was found, so use the command of the database package)'}, and seeds. Install first and check the environment straight after, because later commands need the variables. Run it twice: the second run must end the same way, with no duplicate rows and no error.${noHealthcheck.length ? ` ${list(noHealthcheck)} ${noHealthcheck.length === 1 ? 'has' : 'have'} no healthcheck in ${code(compose.file)}: add one, because ${code('--wait')} only waits for such a service to be running.` : ''}${env ? '' : ' No env example exists, so write one with every variable the app reads and a value that works on a local database.'} Use no real secrets or customer data: every value in the env example must work as it is.`,
       `Make the app check its environment and list every missing name in one message, never a value. Search for a check the app already has and extend it, so there is only one. ${schema ? `Otherwise write it with ${code(schema)}, which is already installed` : 'Otherwise write it by hand, because no schema library is installed'}${env ? `, and cover the ${env.count} variables in ${code(env.file)}` : ''}. Call it from ${code('check_app_env')} in the script, and before the app starts. A variable the app needs but the env example lacks must fail here.`,
       `${seed.length || seedFiles.length ? `Seeds exist: ${list([...commands(seed), ...seedFiles], 4)}. Split them by scenario` : 'No seed script was found. Write one by scenario'}: an empty account, a normal account, a large account, and one login per role the app has. The seed refuses to run unless the database host is ${code('localhost')}, ${code('127.0.0.1')}, ${code('[::1]')} or a compose service (the example script checks this before it migrates or seeds), uses invented names and addresses only, and is safe to run twice: run it twice and check that the row counts do not grow.`,
-      `Add ${code('scripts/setup doctor')} (the example has it). It checks the tool versions, that ${code('.env')} has every name the env example has, and that each service is healthy, and prints the exact fix for each failure.`,
-      `Point the other entry points at the same script. ${devcontainer ? `${code(devcontainer)} exists but installs and starts nothing: add ${code('"postCreateCommand": "scripts/setup"')}.` : `If the team uses dev containers, create ${code('.devcontainer/devcontainer.json')} with an image and ${code('"postCreateCommand": "scripts/setup"')}.`} Create ${code('.cursor/environment.json')} with ${code('{ "install": "scripts/setup" }')}. ${claude ? `Add to ${code('.claude/settings.json')}` : `Create ${code('.claude/settings.json')} with`} a hook that runs the script when a session starts. It runs the quick doctor first and the full setup only when the doctor finds a problem, so a working machine starts fast:\n${indent(block(hook, 'json'))}`,
+      `Add ${code('scripts/setup doctor')} (the example has it). It checks that each tool is installed (add the versions this repository states), that ${code('.env')} has every name the env example has, and that each service is healthy, and prints the exact fix for each failure.`,
+      `Point the other entry points at the same script. ${devcontainer ? `${code(devcontainer)} exists but installs and starts nothing: add ${code('"postCreateCommand": "scripts/setup"')}.` : `If the team uses dev containers, create ${code('.devcontainer/devcontainer.json')} with an image and ${code('"postCreateCommand": "scripts/setup"')}.`} Create ${code('.cursor/environment.json')} with ${code('{ "install": "scripts/setup" }')}. ${claude ? `Add to ${code('.claude/settings.json')}` : `Create ${code('.claude/settings.json')} with`} a hook that runs the script when a session starts. It runs the quick doctor first and the full setup only when the doctor finds a problem, because the session waits for it. The output is dropped, because Claude would read all of it. Run ${code('scripts/setup doctor')} to see what failed:\n${indent(block(hook, 'json'))}`,
       `Run it every week on a clean runner, ending with a page load${start ? ` (${code(start)} starts the app)` : ''}. Put it in ${code('.github/workflows/fresh-setup.yml')}:\n${indent(block(workflow, 'yaml'))}`,
     ];
   },
 
   proof({ env }) {
-    return `Run ${code('scripts/setup')} twice from a fresh clone: the second run changes nothing. Then, on a branch, remove ${env ? `${code(env.database)} from ${code(env.file)}` : 'one required variable from the env example'} and push it. Run ${code('gh workflow run fresh-setup.yml --ref <branch>')} and wait for it. Expected: the job is red and its log names ${env ? code(env.database) : 'the variable'} and shows no values. Delete the branch afterwards.`;
+    return `Run ${code('scripts/setup')} twice from a fresh clone: the second run changes nothing. Merge ${code('fresh-setup.yml')} to the default branch first, because GitHub only starts a workflow by hand when it is there. Then, on a branch, remove ${env ? `${code(env.database)} from ${code(env.file)}` : 'one required variable from the env example'} and push it. Run ${code('gh workflow run fresh-setup.yml --ref <branch>')} and wait for it. Expected: the job is red and its log names ${env ? code(env.database) : 'the variable'} and shows no values. Delete the branch afterwards.`;
   },
 
   undo({ composes }) {
-    return `Delete ${code('scripts/setup')}, ${code('.github/workflows/fresh-setup.yml')} and the lines in the devcontainer, Cursor and Claude settings that call the script. Stop the local services with ${code(`docker compose ${composes[0] ? `-f ${composes[0].file} ` : ''}down`)}. Data in named volumes stays, and ${code('-v')} erases it.`;
+    return `Delete ${code('scripts/setup')}, ${code('.github/workflows/fresh-setup.yml')} and the lines in the devcontainer, Cursor and Claude settings that call the script. Stop the local services with ${code(`docker compose ${composes[0] ? `-f ${shell(composes[0].file)} ` : ''}down`)}. Data in named volumes stays, and ${code('-v')} erases it.`;
   },
 };

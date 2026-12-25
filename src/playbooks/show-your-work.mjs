@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { example } from '../examples.mjs';
 import { firstMissing } from '../facts.mjs';
-import { block, code, indent } from '../markdown.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
 import { eventMap, scriptsReachedBy } from '../workflow.mjs';
 
 const uiFile = /\.(?:tsx|jsx|vue|svelte|css)$/;
@@ -103,7 +103,7 @@ function readConfig(facts, packageDir) {
 function scriptsFor({ manifest }, pkg, run) {
   const from = [pkg, { dir: '.', manifest }];
   const find = (wanted) => from.flatMap(({ dir, manifest: { scripts = {} } }) => Object.entries(scripts).filter(([name, value]) => wanted(name, value)).map(([name]) => ({ dir, name }))).at(0);
-  const command = (script) => script && `${script.dir === '.' ? '' : `cd ${script.dir} && `}${run} ${script.name}`;
+  const command = (script) => script && `${script.dir === '.' ? '' : `cd ${shell(script.dir)} && `}${run} ${script.name}`;
   const start = ['dev', 'start', 'serve'].map((wanted) => find((name) => name === wanted)).find(Boolean);
   return { start: command(start), test: command(find((name, value) => /\bplaywright test\b/.test(value)) ?? find((name) => /^(?:test:)?e2e$/.test(name))) };
 }
@@ -191,7 +191,7 @@ export default {
         ? `Reuse ${where(playwright.config)}${playwright.webServer ? ', which already starts the app,' : ''}${scripts.test ? ` and the way it is run today, ${code(scripts.test)}` : ''}. ${login}`
         : `There is no Playwright config. Add ${code('@playwright/test')} as a dev dependency and a ${code('playwright.config.ts')} ${packageDir === '.' ? 'at the root' : `in ${where(packageDir)}`} whose ${code('webServer')} starts the app${scripts.start ? ` with ${code(scripts.start)}` : ''}. ${login}`}`,
       electron: `Write one Playwright test with its Electron support, which its documentation calls experimental. Launch the app with ${code(`electron.launch({ args: ['${main ?? '<main file>'}'] })`)}, take the window from ${code('firstWindow()')}, and start and stop the trace on ${code('electronApp.context().tracing')}. If the launch times out, check that the ${code('nodeCliInspect')} fuse is not turned off. ${saved} ${playwright.config ? `Reuse ${where(playwright.config)}. ` : ''}${login}`,
-      cli: `Run the command the task uses with fixed input from a seeded folder, for example ${code(bin ? `node ${bin} <arguments>` : '<the command>')}, and save the command, its output and its exit code to a text file at each named point, such as ${code('01-list.txt')}. ${saved}`,
+      cli: `Run the command the task uses with fixed input from a seeded folder, for example ${code(bin ? `node ${shell(bin)} <arguments>` : '<the command>')}, and save the command, its output and its exit code to a text file at each named point, such as ${code('01-list.txt')}. ${saved}`,
       mobile: detox
         ? `Write one Detox test for the task. Call ${code("device.takeScreenshot('<name>')")} at each named point and run it with ${code('detox test --take-screenshots manual --artifacts-location <folder>/')}, with a trailing slash so Detox adds no timestamp folder. ${saved}`
         : `Write one Maestro flow${hasMaestro ? ' next to the existing ones' : ''} for the task. Use ${code('- takeScreenshot: <name>')} at each named point and run it with ${code('maestro test --test-output-dir <folder> <flow>.yaml')}. ${saved}${hasMaestro ? '' : ' There are no Maestro flows in this repository yet, so install the CLI first.'}`,
@@ -230,7 +230,7 @@ jobs:
       - uses: ${actions.download}
         with: { name: ${proof}, path: ${proof} }
       - run: node ${script} check ${proof} --require ${required}`;
-    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')}, not ${code('pull_request_target')}, with read-only permissions and no secrets, and no pull request text goes into a shell line, so a pull request from a fork can run only what it already could. It does not post to the pull request, because a fork gets no write access: link the artifact by hand. If you make it a required check, move the path filter into the jobs, because a required workflow that the filter skips stays pending and blocks every other pull request.`;
+    const presence = `Add a check that needs no model. When files in the area change, ${unit} must exist for each side, belong to this commit and not be empty. It is a second job that downloads the artifact and runs ${code(`node ${script} check ${proof} --require ${required}`)}. Exit 0 is proof found, 1 is no proof, 2 is could not check. Put it in ${where('.github/workflows/proof.yml')}:\n${indent(block(yaml, 'yaml'))}\n   It runs on ${code('pull_request')}, not ${code('pull_request_target')}, with read-only permissions and no secrets, and no pull request text goes into a shell line, so a pull request from a fork can run only what it already could. It does not post to the pull request, because a fork gets no write access: link the artifact by hand. If you make it a required check, replace the path filter with an ${code('if:')} on the jobs that reads the changed files from an earlier job, because a required workflow that the filter skips stays pending and blocks every other pull request.`;
 
     const judge = 'Look at the screenshots yourself. Proof shows what the script did, not that it was the right thing, so say in the pull request what each picture shows, and what it does not.';
     return [area, task, before, upload, presence, judge];
@@ -242,6 +242,6 @@ jobs:
   },
 
   undo({ proof }) {
-    return `Delete ${code('.github/workflows/proof.yml')} and ${code('.github/scripts/proof-check.mjs')}, and the proof test with the config or flow that only it uses. Nothing else depends on them. Artifacts named ${code(proof)} expire on their own.`;
+    return `If ${code('proof-check')} was made a required check, remove it from the ruleset first, because a required check that never runs blocks every pull request. Then delete ${code('.github/workflows/proof.yml')} and ${code('.github/scripts/proof-check.mjs')}, and the proof test with the config or flow that only it uses. Nothing else depends on them. Artifacts named ${code(proof)} expire on their own.`;
   },
 };

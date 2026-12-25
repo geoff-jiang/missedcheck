@@ -94,9 +94,19 @@ test('workspace packages have their own scripts, and a filter finds the package 
   write(repo, 'apps/api/package.json', JSON.stringify({ name: 'api', scripts: { serve: 'x' } }));
   assert.deepEqual(dead(repo, [
     '`pnpm --filter @acme/web run dev`, `pnpm -F=./apps/web run build`, `yarn workspace api run serve`, `pnpm run serve`.',
-    '`pnpm --filter @acme/web run serve`, `yarn workspace api run dev`, `pnpm run nowhere`.',
+    '`pnpm --filter @acme/web run serve`, `yarn workspace api run dev`, `pnpm run nowhere`, `pnpm run lint`.',
     '`pnpm --filter "@acme/*" run nowhere`, `pnpm --filter web... run nowhere`, `pnpm --filter other run nowhere`, `pnpm --filter @acme/web dev`.',
-  ].join('\n')), ['AGENTS.md:2 pnpm --filter @acme/web run serve', 'AGENTS.md:2 yarn workspace api run dev', 'AGENTS.md:2 pnpm run nowhere']);
+  ].join('\n')), ['AGENTS.md:2 pnpm --filter @acme/web run serve', 'AGENTS.md:2 yarn workspace api run dev', 'AGENTS.md:2 pnpm run lint']);
+});
+
+test('a program with another name than its package is not called dead before an install, and is looked up after one', (t) => {
+  const repo = fixture(t);
+  manifest(repo, { test: 'x' }, { devDependencies: { typescript: '5', '@playwright/test': '1' } });
+  const text = 'Run `pnpm run tsc`, `pnpm run playwright test` and `pnpm run gone`.';
+  assert.deepEqual(dead(repo, text), []);
+  write(repo, 'node_modules/.bin/tsc', '');
+  write(repo, 'node_modules/.bin/playwright', '');
+  assert.deepEqual(dead(repo, text), ['AGENTS.md:1 pnpm run gone']);
 });
 
 test('without a package.json the paths are checked and the scripts are not', (t) => {
@@ -239,11 +249,12 @@ test('without a check script or a package.json the steps and the proof still nam
   commitAll(repo, 'Dead');
   const { fill } = detect(repo);
   assert.match(checkInstructions.steps(fill).at(-1), /Add `"check:instructions": "node scripts\/check-instructions.mjs"` to `scripts` in package.json\. This repository has no `check` script, so also add a step that runs `npm run check:instructions` to a pull request job\./);
-  assert.match(checkInstructions.proof(fill), /^Add a line with a backticked path that does not exist, such as .*run `node scripts\/check-instructions\.mjs`/);
+  assert.match(checkInstructions.proof(fill), /^Add a line with a script that does not exist, such as `npm run not-a-script`.*run `node scripts\/check-instructions\.mjs`/);
   git(repo, 'rm', '-q', 'package.json', 'package-lock.json');
   commitAll(repo, 'No package.json');
   const bare = detect(repo).fill;
   assert.match(checkInstructions.steps(bare).at(-1), /Run it in the repository's own check command/);
+  assert.match(checkInstructions.proof(bare), /in a folder that does, such as `` `\w+\/not-here\.md` ``/);
   assert.match(checkInstructions.proof(bare), /run `node scripts\/check-instructions\.mjs`/);
 });
 

@@ -16,6 +16,8 @@ const filePath = /^(?:\.{1,2}\/)*(?:[\w.()+-]+\/)+(?:[\w.()+-]*\.[A-Za-z]\w{0,7}
 const scriptCall = /\b(npm|pnpm|yarn|bun)\s+(?:(?:(?:--filter|-F)[=\s]+|workspace\s+)([^\s"'`]+)\s+)?(?:run|run-script)\s+([^\s"'`;&|)]+)/g;
 const placeholder = /[<>{}*$[\]!^…]|\.\.\.|^-|[:.-]$/;
 
+const scriptWord = /:|^(?:dev|start|serve|build|test|lint|format|fmt|type-?check|check|verify|clean|setup|seed|migrate|generate|codegen|preview|watch|release|deploy)(?:-|$)/;
+
 const lines = (text) => text.replace(/\n+$/, '').split('\n').length;
 
 function referencesIn(text) {
@@ -74,7 +76,9 @@ export function check({ root, files, instructions, read, packages }) {
   const all = new Set(scripts.flatMap(({ names }) => names));
   // yarn, pnpm and bun also run the programs that dependencies install, such as "yarn run tsc". npm run does not.
   const dependencies = new Set(packages.flatMap(({ manifest }) => ['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((key) => Object.keys(manifest[key] ?? {}).map((name) => name.split('/').pop()))));
-  const isProgram = (name) => dependencies.has(name) || existsSync(posix.join(root, 'node_modules/.bin', name));
+  // Without an install, a program such as "tsc" (from typescript) cannot be told from a script that is gone, so only names that read as a script count.
+  const bin = posix.join(root, 'node_modules/.bin');
+  const isProgram = (name) => dependencies.has(name) || (existsSync(bin) ? existsSync(posix.join(bin, name)) : !scriptWord.test(name));
 
   const references = [];
   for (const file of instructions) {

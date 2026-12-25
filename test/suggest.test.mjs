@@ -4,7 +4,7 @@ import { readFacts } from '../src/facts.mjs';
 import { choose, formatAll, formatSuggestion, suggest } from '../src/suggest.mjs';
 import requireChecks from '../src/playbooks/require-checks.mjs';
 import { playbooks } from '../src/playbooks/index.mjs';
-import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, write, writeWorkflow } from './helpers.mjs';
+import { addOrigin, cli, cliWith, commitAll, fakeGh, fakeGitHub, fixture, git, pullRequestFixture, pullRequestJobs, write, writeWorkflow } from './helpers.mjs';
 
 const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github: fakeGitHub(options) }));
 const checks = { test: 'npm test', lint: 'npm run lint' };
@@ -203,4 +203,40 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
 
   assert.match(cli(pullRequestFixture(t), 'suggest', '--all', '--json').stdout, /no origin remote/);
   assert.notEqual(cli(repo, 'audit', '--all').status, 0);
+});
+
+test('checks that run on pull_request_target are unknown, and a bot on that event is not a check', (t) => {
+  const repo = pullRequestFixture(t, { test: 'npm test' }, { on: 'pull_request_target' });
+  assert.match(detect(repo).unknown, /`\.github\/workflows\/ci\.yml` runs on pull_request_target/);
+  const bot = pullRequestFixture(t, { label: 'echo label' }, { on: 'pull_request_target' });
+  assert.equal(detect(bot).applies, false);
+});
+
+test('the gate job of a workflow file that starts with a digit has a name GitHub accepts', (t) => {
+  const repo = pullRequestFixture(t);
+  writeWorkflow(repo, '01-ci.yml', pullRequestJobs({ unit: 'npm test' }, { unit: { if: 'github.event.pull_request.draft == false' } }));
+  commitAll(repo, 'Numbered workflow');
+  assert.deepEqual(detect(repo).fill.gates.map(({ id }) => id), ['_01-ci-passed']);
+});
+
+test('a job that runs only when a pull request closes, or only into another branch, is not one to require', (t) => {
+  const release = pullRequestFixture(t, { release: 'npm test' }, { on: { pull_request: { types: ['closed'] } } });
+  assert.match(detect(release).because, /no pull request job runs tests/);
+  const other = pullRequestFixture(t, { test: 'npm test' }, { on: { pull_request: { branches: ['release/**'] } } });
+  assert.match(detect(other).because, /runs on pull requests into `main`/);
+  for (const on of [{ branches: ['main'] }, { branches: ['**', '!next'] }, { 'branches-ignore': ['next'] }, { types: ['opened', 'synchronize'] }]) {
+    assert.equal(detect(pullRequestFixture(t, { test: 'npm test' }, { on: { pull_request: on } })).applies, true, JSON.stringify(on));
+  }
+});
+
+test('a gate in front of a workflow that is called covers the jobs in it', (t) => {
+  const repo = pullRequestFixture(t);
+  writeWorkflow(repo, 'reusable.yml', pullRequestJobs({ test: 'npm test' }, { on: 'workflow_call', test: { strategy: { matrix: { node: [20, 22] } } } }));
+  const ci = { on: 'pull_request', jobs: { ci: { uses: './.github/workflows/reusable.yml' } } };
+  writeWorkflow(repo, 'ci.yml', ci);
+  commitAll(repo, 'Call the tests');
+  const [gate] = detect(repo).fill.gates;
+  writeWorkflow(repo, 'ci.yml', { ...ci, jobs: { ...ci.jobs, [gate.id]: { if: 'always()', needs: gate.needs, 'runs-on': 'ubuntu-latest', steps: [{ run: 'exit 1' }] } } });
+  commitAll(repo, 'Add the gate');
+  assert.equal(detect(repo, { required: { rules: [gate.id] } }).applies, false);
 });

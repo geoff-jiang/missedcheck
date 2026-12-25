@@ -302,7 +302,7 @@ test('each tool gets its own advice for CONCURRENTLY, and a repository with no p
   const steps = safeMigrations.steps(outcome.fill);
   assert.equal(steps.length, 5);
   assert.match(steps[0], /^Install Squawk with `npx --yes squawk-cli@<version>`.*this repository has no `package\.json`/);
-  assert.match(steps[0], /^[^]*pg_version = "<major>"\n\s+```/);
+  assert.match(steps[0], /^[^]*pg_version = "<major>"\n\s+excluded_rules = \[\n\s+"prefer-robust-stmts"/);
   assert.match(steps[4], /`psql -f` runs each statement on its own/);
   assert.doesNotMatch(safeMigrations.undo(outcome.fill), /uninstall|remove squawk-cli/);
 

@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { firstMissing, isOwn, readFacts } from '../src/facts.mjs';
-import { block, code, plain } from '../src/markdown.mjs';
+import { block, code, plain, shell } from '../src/markdown.mjs';
 import { commitAll, fakeGitHub, fixture, git, pullRequestJobs, write, writeWorkflow } from './helpers.mjs';
 
 const daysAgo = (days) => new Date(Date.now() - days * 864e5).toISOString();
@@ -205,4 +205,10 @@ test('a workspace of 300 packages is read with a few Git processes, not one per 
   assert.equal(facts.commits().length, 2);
   const processes = readFileSync(trace, 'utf8').match(/trace: built-in: git/g).length;
   assert.ok(processes < 20, `${processes} Git processes`);
+});
+
+test('a path is quoted for a shell when it needs to be', () => {
+  assert.equal(shell('packages/web/a-b.ts'), 'packages/web/a-b.ts');
+  assert.equal(shell('app/[locale]/(shop)/page.tsx'), "'app/[locale]/(shop)/page.tsx'");
+  assert.equal(shell("it's; rm -rf"), "'it'\\''s; rm -rf'");
 });

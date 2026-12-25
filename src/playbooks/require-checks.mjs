@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { firstMissing } from '../facts.mjs';
-import { block, code, indent } from '../markdown.mjs';
+import { block, code, indent, shell } from '../markdown.mjs';
 
 // A job named "test (${{ matrix.os }})" shows up as "test (ubuntu-latest)", and a matrix job without a name as "test (a, b)".
 function matchesCheck({ name, matrix }, check) {
@@ -17,7 +17,7 @@ function requiredJobs(jobs, names) {
   const add = (job) => {
     if (required.has(job)) return;
     required.add(job);
-    if (reportsFailures.test(job.condition)) for (const need of job.needs) jobs.filter(({ file, id }) => file === job.file && id === need).forEach(add);
+    if (reportsFailures.test(job.condition)) for (const need of job.needs) jobs.filter(({ file, id, top }) => file === job.file && (id === need || top === need)).forEach(add);
   };
   jobs.filter((job) => names.some((name) => matchesCheck(job, name))).forEach(add);
   return required;
@@ -27,7 +27,8 @@ const list = (items) => items.map((item) => code(item)).join(', ');
 const stem = (file) => posix.basename(file).replace(/\.ya?ml$/, '').replace(/[^\w-]/g, '-');
 
 function gateFor(file, jobs, taken) {
-  let id = `${stem(file)}-passed`;
+  // A job id starts with a letter or an underscore, and a workflow can be called 01-ci.yml.
+  let id = `${stem(file)}-passed`.replace(/^(?![A-Za-z_])/, '_');
   while (taken.has(id)) id += '-gate';
   return { file, id, needs: [...new Set(jobs.map(({ top }) => top))] };
 }
@@ -52,11 +53,13 @@ export default {
   detect(facts) {
     const { workflows } = facts;
     if (firstMissing(workflows)) return { unknown: firstMissing(workflows) };
-    const all = workflows.flatMap(({ path, filtered, onPullRequest, jobs }) => jobs.map((job) => ({ ...job, file: path, filtered, onPullRequest })));
+    const all = workflows.flatMap(({ path, filtered, onPullRequest, into, jobs }) => jobs.map((job) => ({ ...job, file: path, filtered, onPullRequest, into })));
     const onPullRequests = all.filter(({ onPullRequest }) => onPullRequest);
-    const checking = onPullRequests.filter(({ runs }) => runs.length);
+    const candidates = onPullRequests.filter(({ runs }) => runs.length);
     const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...onPullRequests.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
-    if (!checking.length) {
+    if (!candidates.length) {
+      const targeted = workflows.find((workflow) => workflow.targeted);
+      if (targeted) return { unknown: `${code(targeted.path)} runs on pull_request_target, which this tool does not read, so it is not known whether a pull request job runs checks` };
       return blind.length ? { unknown: `part of the workflows cannot be read (${blind[0]}), so it is not known whether a pull request job runs checks` }
         : { applies: false, because: 'no pull request job runs tests, a type check or lint' };
     }
@@ -65,6 +68,9 @@ export default {
     if (required.missing) return { unknown: `the required checks could not be read: ${required.missing}` };
     if (required.unavailable) return { applies: false, because: 'GitHub does not offer required checks on this plan for a private repository' };
     const { branch, names } = required;
+    // A required check from a workflow that skips this branch would stay pending on every pull request.
+    const checking = candidates.filter(({ into }) => into(branch));
+    if (!checking.length) return { applies: false, because: `no job that runs tests, a type check or lint runs on pull requests into ${code(branch)}` };
     const covered = requiredJobs(all, names);
     const open = checking.filter((job) => !covered.has(job));
     if (!open.length) return { applies: false, because: `${code(branch)} already requires every pull request job that runs tests, types or lint` };
@@ -111,11 +117,11 @@ export default {
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')`;
     return [
       `List the pull request jobs that run tests, types or lint, with the exact check names GitHub shows. This tool found:\n${jobs.map(({ file, name, runs }) => `   - ${code(name)} in ${code(file)} (${runs.join(', ')})`).join('\n')}\n   Compare them with the Checks tab of a recent pull request. If a name is built from a matrix or an expression, do not require it by hand.`,
-      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${posix.basename(jobs[0].file)} --limit 50 --json attempt,conclusion,databaseId`)}. A run that passed on a second attempt without a new commit failed on its own. Leave out any job that does that, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
+      `Look at the last 50 runs of each job, for example ${code(`gh run list --workflow ${shell(posix.basename(jobs[0].file))} --limit 50 --json attempt,conclusion,databaseId`)}. A run that passed on a second attempt without a new commit failed on its own. Leave out any job that does that, because requiring it blocks every pull request. Send it to ${code('stop-hidden-flakes')} and require the rest.`,
       reused.length && !gates.length
         ? `${reused.map(({ file, name }) => `${code(name)} in ${code(file)}`).join(' and ')} already ${reused.length === 1 ? 'waits' : 'wait'} for these jobs and ${reused.length === 1 ? 'runs' : 'run'} when they fail, so require ${reused.length === 1 ? 'it' : 'them'} and do not add a gate job. A skipped check counts as passed, which is why a gate has to run even when a job fails.`
         : gates.length
-        ? `Add a gate job to ${list(gates.map(({ file }) => file))}, because job names change with a matrix, or jobs skip by path or condition, and a skipped check counts as passed. The gate fails when any job it needs failed or was cancelled:\n${indent(block(gates.map(gateYaml).join('\n\n'), 'yaml'))}${filtered.length ? `\n   ${list(filtered)} only runs for some paths. A required check from a workflow that does not run stays pending and blocks every other pull request, so move the path filter into the jobs and let the workflow run on every pull request.` : ''}`
+        ? `Add a gate job to ${list(gates.map(({ file }) => file))}, because job names change with a matrix, or jobs skip by path or condition, and a skipped check counts as passed. The gate fails when any job it needs failed or was cancelled:\n${indent(block(gates.map(gateYaml).join('\n\n'), 'yaml'))}${filtered.length ? `\n   ${list(filtered)} only runs for some paths. A required check from a workflow that does not run stays pending and blocks every other pull request, so delete the filter from the trigger, let the workflow run on every pull request, and skip the jobs with an ${code('if:')} that reads the changed files from an earlier job.` : ''}`
         : 'No job uses a matrix, a skip condition or a path filter, so the check names stay the same and no gate job is needed.',
       `Write the ruleset as JSON and show it to the person. Do not apply it. It requires ${list(contexts)} on ${code(branch)}:\n${indent(block(JSON.stringify(json, null, 2), 'json'))}`,
       `The repository admin applies it in Settings → Rules → Rulesets → New ruleset → Import a ruleset, or with ${code('gh api --method POST repos/{owner}/{repo}/rulesets --input ruleset.json')}.`,
@@ -124,7 +130,7 @@ export default {
   },
 
   proof({ branch, runScript }) {
-    return `Change one test so it fails, and check that ${code(`${runScript} test`)} fails locally. Open a draft pull request into ${code(branch)}. Expected: the check is red, and ${code('gh pr view --json mergeStateStatus')} gives ${code('BLOCKED')}. Close the pull request without merging and delete the branch.`;
+    return `Change one test so it fails, and check that ${code(`${runScript} test`)} fails locally. Open a pull request into ${code(branch)}, not as a draft, because a draft is always blocked. Expected: the check is red, and ${code('gh pr view --json mergeStateStatus')} gives ${code('BLOCKED')}. Close the pull request without merging and delete the branch.`;
   },
 
   undo({ gates }) {

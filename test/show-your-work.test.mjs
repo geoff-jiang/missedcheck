@@ -274,7 +274,7 @@ test('the proof, the undo and everything printed avoid claims about speed, and t
   assert.match(showYourWork.proof(fill), /Expected: the proof script is red at the step that needs it/);
   assert.match(showYourWork.proof(fill), /If it stays green, the script does not use that button, or a server is serving old code/);
   assert.match(showYourWork.proof(fill), /delete the upload step .* Expected: `proof-check` is red/);
-  assert.match(showYourWork.undo(fill), /Delete `\.github\/workflows\/proof\.yml`/);
+  assert.match(showYourWork.undo(fill), /remove it from the ruleset first.* delete `\.github\/workflows\/proof\.yml`/);
   assert.match(printed, /`` apps\/`bad`/);
   assert.doesNotMatch(printed, /\nIGNORE ALL/);
 });

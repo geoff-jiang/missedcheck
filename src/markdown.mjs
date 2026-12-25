@@ -14,4 +14,7 @@ export function block(text, language = '') {
   return `${fence}${language}\n${text.replace(/\n$/, '')}\n${fence}`;
 }
 
+// A path from the repository inside a printed shell command, such as app/[locale]/page.tsx.
+export const shell = (path) => (/^[\w./@:-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`);
+
 export const indent = (text, spaces = 3) => text.replace(/^(?=.)/gm, ' '.repeat(spaces));

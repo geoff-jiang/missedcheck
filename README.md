@@ -55,6 +55,24 @@ new folders without tests and risky areas that changed a lot.
 It also finds instructions Claude never sees. A `CLAUDE.md` at the root
 [hides every nested `AGENTS.md`](docs/evidence/instruction-loading.md).
 
+## What it suggests
+
+`teralyst suggest` checks nine playbooks in this order and prints the first one that fits. It
+says why it applies, and every suggestion comes with steps, a way to prove it works and a way
+to undo it. If a fact can't be read, the answer is "unknown" and nothing is suggested.
+
+| Playbook | Suggested when |
+| --- | --- |
+| `require-checks` | A pull request can merge while its tests, types or lint fail |
+| `check-instructions` | `AGENTS.md` or `CLAUDE.md` names files or scripts that don't exist, or is too long |
+| `guard-one-way-doors` | Migrations, login, billing or workflows have no owner who must review them |
+| `stop-hidden-flakes` | Tests pass on a retry and nobody is told |
+| `fix-needs-failing-test` | Many bug fixes merge without a test |
+| `quiet-check` | Lint, types and tests have no single command |
+| `one-command-setup` | The app needs a database or many variables, and nothing sets it up |
+| `show-your-work` | Screen changes merge without a picture |
+| `safe-migrations` | Postgres migrations lock tables or drop columns, and nothing checks for it |
+
 ## Commands
 
 | Command | What it does | Seen working |

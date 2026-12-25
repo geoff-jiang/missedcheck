@@ -103,6 +103,10 @@ test('a pull request job that already asks a fix for a test means there is nothi
   writeWorkflow(repo, 'fixes.yml', { on: 'pull_request', jobs: { 'regression-check': { 'runs-on': 'ubuntu-latest', steps: [{ run: 'echo hi' }] } } });
   commitAll(repo, 'Named like the shipped job');
   assert.match(detect(repo, fixes(4, 4)).because, /already runs on pull requests/);
+  // Another kind of regression check says nothing about fixes.
+  writeWorkflow(repo, 'fixes.yml', { on: 'pull_request', name: 'Visual regression check', jobs: { visual: { 'runs-on': 'ubuntu-latest', steps: [{ run: 'npx playwright test --project=visual' }] } } });
+  commitAll(repo, 'Visual regression check');
+  assert.equal(detect(repo, fixes(4, 4)).applies, true);
   // On push only, it protects no pull request.
   writeWorkflow(repo, 'fixes.yml', { on: 'push', jobs: { fixes: { 'runs-on': 'ubuntu-latest', steps: [{ run: 'node scripts/regression-check.mjs' }] } } });
   commitAll(repo, 'On push only');

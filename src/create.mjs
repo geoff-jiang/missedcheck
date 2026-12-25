@@ -1,5 +1,5 @@
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff';
-import { audit, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
+import { audit, isBerry, lockfileOf, NeedsChoice, openRevision, packageManagerOf, readPackage } from './audit.mjs';
 import { openGitHub } from './history.mjs';
 import { isCheck } from './hook.mjs';
 import { neverPasses, scriptsReachedBy } from './workflow.mjs';
@@ -56,7 +56,7 @@ export function testWorkflow(source, manifest, before = [], run = ['test']) {
   if (manager === 'pnpm' && !manifest.packageManager && !manifest.devEngines?.packageManager) {
     throw new NeedsChoice('Add the pnpm version to "packageManager" in package.json first, so CI uses the same one.');
   }
-  const berry = manager === 'yarn' && read('yarn.lock').includes('__metadata:');
+  const berry = manager === 'yarn' && isBerry({ files, read });
   const versionFile = ['.nvmrc', '.node-version'].find((file) => files.includes(file));
   const node = `      - uses: actions/setup-node@v7
         with:
