@@ -182,6 +182,7 @@ permissions:
   pull-requests: read
   checks: read
   statuses: read
+  actions: read
 
 concurrency:
   group: teralyst

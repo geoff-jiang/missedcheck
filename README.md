@@ -185,7 +185,7 @@ git apply teralyst.patch    # adds .github/workflows/teralyst.yml
 Read the patch, commit it, and run it once from the Actions tab ("Run workflow"). It runs
 every Monday after that. Since the package isn't on npm, the job installs it from GitHub at one
 exact commit, the newest at the time you ran `--workflow`. The patch shows the commit sha, and
-every action in it is pinned to a commit too. To update, run `--workflow` again and replace
+every action in it is pinned to a commit too. Teralyst's two dependencies are pinned to exact versions. To update, run `--workflow` again and replace
 the file, or choose a commit with `--pin <sha>`. Nothing moves on its own.
 
 How the issues work:
@@ -209,10 +209,10 @@ A real run showed which facts each one gives:
 | `contents: read` | The code, the repository's rules (rulesets) and the required checks on its default branch, classic protection included |
 | `pull-requests: read` | Recent merged pull requests. Without it the whole query is refused |
 | `checks: read` and `statuses: read` | The checks on those pull requests. With only one of them the answer would miss the other kind, so both are granted |
+| `actions: read` | Recent workflow runs, for the flaky test playbook |
 | `issues: write` | The issues, and the `teralyst` label |
 
-Anything else is unknown, and unknown never opens an issue. Facts from Actions runs need `actions: read`,
-which the file does not grant. Add it only if a playbook that reads runs matters to you.
+Anything else is unknown, and unknown never opens an issue.
 
 The job needs a full clone (`fetch-depth: 0`), because commit history on a shallow clone is incomplete.
 It installs Teralyst outside the checkout and never runs your code or installs your dependencies.

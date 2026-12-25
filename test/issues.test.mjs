@@ -231,7 +231,7 @@ test('the weekly workflow is a patch with a schedule, a manual trigger, least pe
   const workflow = parse(text);
   assert.deepEqual(Object.keys(workflow.on), ['schedule', 'workflow_dispatch']);
   assert.match(workflow.on.schedule[0].cron, /^\d+ \d+ \* \* \d$/);
-  assert.deepEqual(workflow.permissions, { contents: 'read', issues: 'write', 'pull-requests': 'read', checks: 'read', statuses: 'read' });
+  assert.deepEqual(workflow.permissions, { contents: 'read', issues: 'write', 'pull-requests': 'read', checks: 'read', statuses: 'read', actions: 'read' });
   assert.deepEqual(workflow.concurrency, { group: 'teralyst', 'cancel-in-progress': false });
   const steps = workflow.jobs.suggest.steps;
   assert.equal(steps[0].with['fetch-depth'], 0);
