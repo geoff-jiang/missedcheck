@@ -56,7 +56,11 @@ test('a config that retries on CI applies, and the steps name its file, line and
   assert.match(steps, /failOnFlakyTests: !!process\.env\.CI/);
   assert.match(steps, /npx playwright test <file> --config=playwright\.config\.ts --repeat-each=30 --retries=0/);
   assert.match(steps, /raw\.githubusercontent\.com\/geoff-jiang\/missedcheck\/main\/examples\/flaky-report\.mjs/);
-  assert.match(playbook.proof(outcome.fill), /e2e\/flaky-proof\.spec\.ts/);
+  assert.match(playbook.proof(outcome.fill), /Add `e2e\/flaky-proof\.spec\.ts`[\s\S]*lists `flaky-proof\.spec\.ts > flaky proof`/);
+  assert.doesNotMatch(steps, /stops the run after the first failure/);
+  write(repo, 'playwright.config.ts', 'export default { retries: 2, maxFailures: process.env.CI ? 1 : undefined };\n');
+  commitAll(repo, 'Stop on the first failure');
+  assert.match(playbook.steps(detect(repo).fill).join('\n'), /stops the run after the first failure when `CI` is set, so do not set `CI` for this command/);
 });
 
 test('retries are read as text: the value on CI decides, and comments do not count', (t) => {

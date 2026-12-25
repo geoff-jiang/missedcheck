@@ -1,7 +1,7 @@
 // Lists the flaky tests of a Playwright JSON report in the job summary, and fails when a quarantine entry has expired.
 // Usage: node flaky-report.mjs <quarantine.json> [<report.json>]
 // A quarantine entry is { "test": "<file> > <describe> > <title>", "owner": "...", "expires": "YYYY-MM-DD" }.
-// A quarantined test still runs and its result still shows. Without a report only the expiry is checked.
+// The file is relative to the config's testDir, as the summary shows it. A quarantined test still runs and its result still shows. Without a report only the expiry is checked.
 // Exit: 0 fine, 1 an entry has expired or is incomplete, 2 the report could not be read.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 

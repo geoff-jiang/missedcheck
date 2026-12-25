@@ -38,8 +38,9 @@ function readConfig(text) {
   const testDir = /\btestDir\s*:\s*['"]([^'"]+)['"]/.exec(clean)?.[1] ?? '.';
   const set = found.find(({ retries }) => retries > 0);
   const inherits = /(?:from|require\()\s*['"]\.{1,2}\/[^'"]*config/i.test(clean);
-  if (set) return { ...set, reporterLine, testDir };
-  return { retries: found.some(({ retries }) => retries === undefined) || (!found.length && inherits) ? undefined : 0, line: found[0]?.line, match: found[0]?.match, reporterLine, testDir };
+  const stops = /\bmaxFailures\b/.test(clean);
+  if (set) return { ...set, reporterLine, testDir, stops };
+  return { retries: found.some(({ retries }) => retries === undefined) || (!found.length && inherits) ? undefined : 0, line: found[0]?.line, match: found[0]?.match, reporterLine, testDir, stops };
 }
 
 const selects = (value, dir, name) => {
@@ -211,7 +212,7 @@ export default {
 
   steps({ mode, retrying, others, exec, uploadRef, runner, command }) {
     const upload = (name, path) => block(`- uses: ${uploadRef}\n  if: \${{ !cancelled() }}\n  with:\n    name: ${name}\n    path: ${path}`, 'yaml');
-    const entry = '[{ "test": "<file> > <describe> > <title>", "owner": "<team or person>", "expires": "YYYY-MM-DD" }]';
+    const entry = '[{ "test": "<name as the summary shows it>", "owner": "<team or person>", "expires": "YYYY-MM-DD" }]';
     if (mode === 'reruns') {
       const flags = { jest: '--json --outputFile=test-results.json', vitest: '--reporter=default --reporter=json --outputFile.json=test-results.json', playwright: '--reporter=list,json' };
       const failed = { jest: '.testResults[].assertionResults[] | select(.status == "failed") | "- \\(.fullName)"', vitest: '.testResults[].assertionResults[] | select(.status == "failed") | "- \\(.fullName)"', playwright: '[.. | .specs? // empty | .[] | select(.ok | not) | "- \\(.file) > \\(.title)"] | unique[]' };
@@ -225,13 +226,13 @@ export default {
         `Copy ${example('flaky-report.mjs')} to ${code('scripts/flaky-report.mjs')} and add a step that fails when an entry has expired or has no owner: ${code('node scripts/flaky-report.mjs flaky-quarantine.json')}. Do not make it ${code('continue-on-error')}.`,
       ];
     }
-    const { config, dir, line, reporterLine, file, job, matrix } = retrying;
+    const { config, dir, line, reporterLine, file, job, matrix, stops } = retrying;
     const where = dir === '.' ? '' : `${dir}/`;
     const report = `${where}test-results/results.json`;
     return [
       `Keep the retries at ${code(`${config}:${line}`)}. Add the JSON reporter to the ${code('reporter')} list${reporterLine ? ` at ${code(`${config}:${reporterLine}`)}` : ' of the config'}: ${code("['json', { outputFile: 'test-results/results.json' }]")}. The path is relative to the config, and Playwright empties ${code('test-results')} before a run, so an old report cannot be read by mistake. Then add this step to job ${code(job)} in ${code(file)}, after the step that runs Playwright:\n${indent(upload('playwright-json', report))}${matrix ? '\n   This job uses a matrix, so add a matrix value to the name. Two jobs cannot upload the same name.' : ''}${others.length ? `\n   ${others.map((other) => code(other)).join(', ')} retries too. Do the same there, or leave it out if no pull request depends on it.` : ''}`,
       `Copy ${example('flaky-report.mjs')} to ${code(`${where}flaky-report.mjs`)} and add a step after the upload: ${code(`node ${where}flaky-report.mjs ${where}flaky-quarantine.json ${report}`)}, with ${code('if: ${{ !cancelled() }}')}. It writes a job summary that lists every test with status ${code('flaky')}. Commit ${code(`${where}flaky-quarantine.json`)} with the content ${code('[]')}.`,
-      `After a few days of pull request runs, download the reports (${code('gh run download <run id> --name playwright-json')}) and count the flaky titles. Take the most frequent one and reproduce it:\n${indent(block(`${exec} playwright test <file> --config=${config} --repeat-each=30 --retries=0`, 'sh'))}\n   ${code('--retries=0')} shows each failure instead of retrying it.`,
+      `After a few days of pull request runs, download the reports (${code('gh run download <run id> --name playwright-json')}) and count the flaky titles. Take the most frequent one and reproduce it:\n${indent(block(`${exec} playwright test <file> --config=${config} --repeat-each=30 --retries=0`, 'sh'))}\n   ${code('--retries=0')} shows each failure instead of retrying it.${stops ? ` ${code(config)} stops the run after the first failure when ${code('CI')} is set, so do not set ${code('CI')} for this command.` : ''}`,
       'Fix the cause. Do not add sleeps, longer timeouts or more retries.',
       `If it cannot be fixed now, add it to ${code(`${where}flaky-quarantine.json`)} with an owner and an expiry date, no more than 30 days away:\n${indent(block(entry, 'json'))}\n   The test still runs and its result still shows. The summary shows the owner next to it.`,
       `The step from step 2 exits with 1 when an entry has expired or has no owner, so CI fails on it. Do not make that step ${code('continue-on-error')}.`,
@@ -245,7 +246,7 @@ export default {
     }
     const { config, dir, testDir } = retrying;
     const spec = posix.join(dir, testDir, 'flaky-proof.spec.ts');
-    return `Add ${code(spec)}:\n${block("import { test, expect } from '@playwright/test';\n\ntest('flaky proof', ({}, testInfo) => {\n  expect(testInfo.retry).toBeGreaterThan(0);\n});", 'ts')}\nRun it with ${code(`CI=true npx playwright test ${posix.basename(spec)} --config=${config}`)}. Expected: it passes and the output says 1 flaky. Open a draft pull request. Expected: the job summary lists ${code(`${posix.relative(dir, spec)} > flaky proof`)}. Add that name to the quarantine file with an expiry date in the past. Expected: the job is red. Then set a date in the future and add ${code('failOnFlakyTests: !!process.env.CI')} to the config. Expected: the job is red again, because the test passed only on a retry. Close the pull request without merging.`;
+    return `Add ${code(spec)}:\n${block("import { test, expect } from '@playwright/test';\n\ntest('flaky proof', ({}, testInfo) => {\n  expect(testInfo.retry).toBeGreaterThan(0);\n});", 'ts')}\nRun it with ${code(`CI=true npx playwright test ${posix.basename(spec)} --config=${config}`)}. Expected: it passes and the output says 1 flaky. Open a draft pull request. Expected: the job summary lists ${code(`${posix.relative(posix.join(dir, testDir), spec)} > flaky proof`)}. Add that name to the quarantine file with an expiry date in the past. Expected: the job is red. Then set a date in the future and add ${code('failOnFlakyTests: !!process.env.CI')} to the config. Expected: the job is red again, because the test passed only on a retry. Close the pull request without merging.`;
   },
 
   undo({ mode, retrying }) {
