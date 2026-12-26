@@ -216,7 +216,7 @@ function describeRoot(root, paths, source) {
 
 // An existing guard, anywhere a team could keep one: a config file, a dependency, a script, a workflow or a script file.
 const guardTool = /\bsquawk\b|squawk-cli|ariga\/atlas|\batlas\s+migrate\s+lint|\beugene\s+lint/i;
-const guardName = /migrat\w*[-:_ .]*(?:guard(?!rail)|lint|safe)|(?:guard(?!rail)|lint|safe)\w*[-:_ .]*migrat/i;
+const guardName = /migrat\w*(?:[-: .][-:_ .]*)?(?:guard(?!rail)|lint|safe)|(?:guard(?!rail)|lint|safe)\w*(?:[-: .][-:_ .]*)?migrat/i;
 const guardFile = /(?:^|\/)(?:\.?squawk\.toml|atlas\.hcl|atlas\.sum)$/;
 const scriptFile = /(?<!\.test|\.spec|_test)\.(?:mjs|cjs|js|ts|sh|py|rb|go|ya?ml)$/;
 

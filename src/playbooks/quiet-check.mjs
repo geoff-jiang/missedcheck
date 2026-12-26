@@ -30,7 +30,7 @@ function targetsIn({ files, read }) {
   const targets = new Map();
   for (const path of ['Makefile', 'makefile', 'GNUmakefile', 'justfile', 'Justfile'].filter((file) => files.includes(file))) {
     const runner = /ustfile$/.test(path) ? 'just' : 'make';
-    for (const [, name, dependencies, recipe] of read(path).matchAll(/^([A-Za-z][\w-]*)[^:=\n]*:(?!=)([^\n]*)((?:\n[ \t]+.*)*)/gm)) {
+    for (const [, name, dependencies, recipe] of read(path).matchAll(/^([A-Za-z][\w-]*)(?:[^\w:=\n-][^:=\n]*)?:(?!=)([^\n]*)((?:\n[ \t]+.*)*)/gm)) {
       const calls = dependencies.split(/\s+/).filter((word) => /^[A-Za-z][\w-]*$/.test(word)).map((word) => `${runner} ${word}`);
       targets.set(name, { runner, body: `${calls.join('\n')}\n${recipe}` });
     }

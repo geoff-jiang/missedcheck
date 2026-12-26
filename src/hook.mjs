@@ -33,7 +33,7 @@ export function availableCommands({ files, read }, scripts, manager) {
   const commands = Object.keys(scripts).map((name) => ({ name, command: `${runScript[manager]} ${name}`, source: 'package.json' }));
   for (const [path, runner] of [['justfile', 'just'], ['Justfile', 'just'], ['Makefile', 'make']]) {
     if (!files.includes(path)) continue;
-    for (const found of read(path).matchAll(/^([A-Za-z][\w-]*)[^:=\n]*:(?!=).*((?:\n[ \t]+.*)*)/gm)) commands.push({ name: found[1], command: `${runner} ${found[1]}`, source: path, recipe: found[2] });
+    for (const found of read(path).matchAll(/^([A-Za-z][\w-]*)(?:[^\w:=\n-][^:=\n]*)?:(?!=).*((?:\n[ \t]+.*)*)/gm)) commands.push({ name: found[1], command: `${runner} ${found[1]}`, source: path, recipe: found[2] });
   }
   return commands;
 }
