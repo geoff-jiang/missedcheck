@@ -74,8 +74,8 @@ function changesSettings(path, patch) {
   });
   if (!/(?:^|\/)package\.json$/.test(path)) return lines.length > 0;
   return lines.some((text) => {
-    // One entry with nothing else on its line.
-    const [, key, value] = /^.\s*"([^"]+)"\s*:\s*((?:(?!"\s*:).)+)$/.exec(text.trimEnd().replace(/,$/, "")) ?? [];
+    // One entry with nothing else on its line. The value starts at `\S`, or a line full of spaces takes seconds.
+    const [, key, value] = /^.\s*"([^"]+)"\s*:\s*((?!"\s*:)\S(?:(?!"\s*:).)*)$/.exec(text.trimEnd().replace(/,$/, "")) ?? [];
     if (!key) return !/^.[\s{}[\],]*$/.test(text);
     // npm runs pre, post and install scripts by itself, and `yarn eslint` runs a script called eslint instead of the tool.
     const newScript = text[0] === "+" && /^"\S+ .*"$/.test(value) && !/^(?:pre|post|install$)/.test(key) && !value.startsWith(`"${key} `);

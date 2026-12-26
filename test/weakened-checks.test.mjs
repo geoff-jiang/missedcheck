@@ -87,6 +87,10 @@ test('a package.json that only changes versions, metadata or new scripts loosens
   assert.equal(flagged('tsconfig.json', '-}', '\\ No newline at end of file', '+}'), 0, 'a line break at the end');
   assert.equal(flagged('codecov.yml', '-      target: 90%', '+    target: 90%'), 1, 'spacing has a meaning in YAML');
   assert.equal(flagged('conftest.py', '-    strict()', '+        strict()'), 1, 'and in Python');
+  const space = ' '.repeat(50_000);
+  const started = performance.now();
+  for (const line of [`+"a":${space}"b":`, `+"a":${space}x${space}"`, `+"a": "1.0.0${space}x"`, `+"a": "${'" '.repeat(25_000)}`]) flagged('package.json', line);
+  assert.ok(performance.now() - started < 1000, 'a long line does not hold up the check');
   assert.equal(flagged('tsconfig.json', '-  // old note', '+  // new note', '-}', '+ }'), 0, 'comments and spacing');
   assert.equal(flagged('tsconfig.json', '-  "strict": true,', '+  // "strict": true,'), 1, 'a setting that is commented out is gone');
   assert.equal(weakenedChecks([entry('a.js', { status: 'renamed', previous_filename: 'jest.config.js', patch: '@@ -1 +1 @@\n-// a\n+// b' })]).length, 1, 'a config that is renamed away');
