@@ -56,6 +56,34 @@ const configs = [
 const hooks = /(?:^|\/)\.husky\//;
 const isConfig = (path) => hooks.test(path) || configs.some((pattern) => pattern.test(path.replace(/^.*\//, "")));
 
+// What a package.json says that loosens no check: what describes the package, and plain versions. A package swapped for another one with `npm:` or a URL is not a version.
+// `type`, `types`, `main`, `version` and `license` are left out, because a script can have those names. A version is known by its value.
+const describes = /^(?:name|description|author|homepage|bugs|url|email|private|packageManager)$/;
+// A number alone, such as "10.5" or "10.5 kB", can be a limit.
+const range = String.raw`(?:[~^<>=]+\s*v?\d[\w.*+-]*|v?\d+\.\d+\.\d[\w.+-]*|\d+(?:\.\d+)?\.[x*])`;
+const version = new RegExp(String.raw`^"(?:(?:workspace|catalog):[^"]*|\*|latest|${range}(?:(?:\s*\|\|\s*|\s-\s|\s+)${range})*)"$`);
+
+// Whether a patch to a settings file changes a setting. Comments and spacing do not, in JSON and JavaScript. In YAML, Python or a Makefile they can.
+// Each place is judged alone, because a rule that moves to another block is a rule for other files. In a package.json neither do the lines above, or a new script.
+function changesSettings(path, patch) {
+  if (!patch || !/\.(?:jsonc?|[cm]?[jt]s)$/.test(path)) return true;
+  const lines = patch.split(/\n(?![+\-\\])/).flatMap((place) => {
+    const changed = patchLines(place).filter((text) => /^[+-]\s*(?!\/\/)\S/.test(text));
+    const side = (sign) => changed.filter((text) => text[0] === sign).map((text) => text.slice(1).replace(/\s+/g, "")).join("\n");
+    return side("+") === side("-") ? [] : changed;
+  });
+  if (!/(?:^|\/)package\.json$/.test(path)) return lines.length > 0;
+  return lines.some((text) => {
+    // One entry with nothing else on its line. The value starts at `\S`, or a line full of spaces takes seconds.
+    const [, key, value] = /^.\s*"([^"]+)"\s*:\s*((?!"\s*:)\S(?:(?!"\s*:).)*)$/.exec(text.trimEnd().replace(/,$/, "")) ?? [];
+    if (!key) return !/^.[\s{}[\],]*$/.test(text);
+    // npm runs pre, post and install scripts by itself, and `yarn eslint` runs a script called eslint instead of the tool.
+    const newScript = text[0] === "+" && /^"\S+ .*"$/.test(value) && !/^(?:pre|post|install$)/.test(key) && !value.startsWith(`"${key} `);
+    const section = /[dD]ependencies$/.test(key) && /^\{\s*\}?$/.test(value);
+    return !(describes.test(key) || version.test(value) || section || newScript);
+  });
+}
+
 // Where a coverage or mutation limit is set, and what one looks like: `lines: 80`, `"branches": 90`, `fail_under = 85`, `--cov-fail-under=90`.
 const limitFile = /(?:^|\/)(?:(?:vitest|vite|jest|karma|stryker|playwright|nyc|c8)[\w.-]*\.(?:[cm]?[jt]s|json|ya?ml)|\.(?:nycrc|c8rc|coveragerc)[\w.]*|\.?codecov\.ya?ml|package\.json|pyproject\.toml|setup\.cfg|tox\.ini|pytest\.ini)$/;
 const limitKey = /\b(lines|statements|functions|branches|thresholds?|break|target|fail[_-]under|minimum[_-]coverage)\b["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|--(?:cov-)?(fail[_-]under)[=\s]+(\d+(?:\.\d+)?)/gi;
@@ -137,7 +165,7 @@ export function weakenedChecks(files) {
     if (status === "removed" && testFile.test(path)) why.push("deletes a test file");
     else if (testFile.test(path) && emptied(patch)) why.push("empties a test file");
     else if (was && testFile.test(was) && !testFile.test(path)) why.push("renames a test file to a name that is not a test");
-    if (names.some(isConfig)) why.push("changes the settings of a package or of a tool that checks the code");
+    if (names.some(isConfig) && (was || changesSettings(path, patch))) why.push("changes the settings of a package or of a tool that checks the code");
     why.push(...[...new Set(silencersAdded(patch).map(({ kind }) => kind))].map((kind) => `adds ${kind}`));
     if (why.length) found.push({ path, why });
   }

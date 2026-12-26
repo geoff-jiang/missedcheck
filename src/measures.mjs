@@ -38,7 +38,8 @@ export const docsFile = /\.(?:mdx?|rst|adoc)$|(?:^|\/)docs?\//i;
 const revertTitle = /^\W*revert\b/i;
 // Folders that hold many projects, so the second level names the area.
 const containers = new Set(['apps', 'packages', 'libs', 'services', 'modules', 'plugins', 'crates', 'projects', 'src', 'lib', 'app']);
-const isCiRun = (link) => /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/actions\/runs\/\d+(?:[/?#]\S*)?$/.test(link);
+const ciRun = /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/actions\/runs\/(\d+)(?:[/?#]\S*)?$/;
+const isCiRun = (link) => ciRun.test(link);
 
 class Unreadable extends Error {}
 const need = (fact) => {
@@ -476,8 +477,22 @@ function hasWorkingProof(facts, options, path) {
   return artifacts.some(({ expired, size_in_bytes: size, expires_at: expires }) => !expired && size > 0 && !(Date.parse(expires) <= state(facts, options).now));
 }
 
+// Whether one of the linked Actions runs failed, which is what a planted bug should do. Undefined, with the reason, when the only ones left could not be read.
+function sawFailure(facts, links) {
+  let why;
+  for (const link of links) {
+    try {
+      const [, repository, id] = ciRun.exec(link);
+      if (need(facts.github()).rest(`repos/${repository}/actions/runs/${id}`).conclusion === 'failure') return { failed: true };
+    } catch (error) {
+      why = plain(error.message.replace(/^gh could not read them: /, ''));
+    }
+  }
+  return why === undefined ? { failed: false } : { why };
+}
+
 // What each area still needs before a person may move it one lane. Eligible is not safe, and only a person changes a lane.
-// person to proof: required checks, a playbook with a link to an Actions run (the link is not opened), and proof that works. proof to checks: stop-hidden-flakes and protect-the-tests in place,
+// person to proof: required checks, a playbook with a link to an Actions run that failed, and proof that works. proof to checks: stop-hidden-flakes and protect-the-tests in place,
 // 10 merged changes at least 14 days old since the last move with no reverts and at most one follow-up fix, and teralyst/lane required, which `checks` never goes without.
 // Changes older than the 90 days that were read are not counted, so an old move can only make an area look less ready.
 export function eligibility(facts, options) {
@@ -498,7 +513,9 @@ export function eligibility(facts, options) {
     if (to === 'proof') {
       if (required.missing) unknown.push(`whether the default branch requires checks could not be read: ${required.missing}`);
       else judge('the default branch requires checks', required.unavailable ? false : required.names.length > 0);
-      judge('a playbook adopted here links to the Actions run that proved it', adopted.some(({ provenBy }) => isCiRun(provenBy)));
+      const { failed, why } = sawFailure(facts, adopted.map(({ provenBy }) => provenBy).filter(isCiRun));
+      if (why) unknown.push(`whether the Actions run that a playbook links to failed could not be read: ${why}`);
+      else judge('a playbook adopted here links to an Actions run that failed', failed);
       try {
         judge('an unexpired proof artifact exists', hasWorkingProof(facts, options, path));
       } catch (error) {

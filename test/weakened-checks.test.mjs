@@ -57,6 +57,45 @@ test('it finds package.json and the settings of tools that check the code', () =
   assert.equal(weakenedChecks([entry('a.js', { status: 'renamed', previous_filename: 'jest.config.js', patch: undefined })]).length, 1);
 });
 
+test('a package.json that only changes versions, metadata or new scripts loosens nothing, and any other setting still counts', () => {
+  const flagged = (path, ...lines) => weakenedChecks([entry(path, { patch: ['@@ -1 +1 @@', ...lines].join('\n') })]).length;
+  for (const lines of [
+    ['-  "version": "1.0.0",', '+  "version": "1.0.1",'],
+    ['-    "vitest": "^4.1.11"', '+    "vitest": "^5.0.3"', '+    "a": "workspace:^",', '+    "b": ">=6 <8.1 || ^9.0.0-rc.1",'],
+    ['+  "devDependencies": {', '+    "typescript": "~5.9.2"', '+  },'],
+    ['-  "packageManager": "yarn@4.12.0"', '+  "packageManager": "yarn@4.18.1"'],
+    ['+    "test:auth": "node tests/auth.test.mjs",'],
+    ['+    "a": "18.x",', '+    "b": ">= 18.0.0",', '+    "c": "1.2.3 - 2.3.4",', '+    "d": "*"'],
+  ]) assert.equal(flagged('package.json', ...lines), 0, lines.join(' '));
+  for (const lines of [
+    ['-    "test": "vitest run",', '+    "test": "exit 0 #",'],
+    ['-    "lint": "eslint .",'],
+    ['+    "pretest": "rm -rf test",'],
+    ['-    "eslint": "^9.0.0"', '+    "eslint": "npm:noop@1.0.0"'],
+    ['-    "branches": 90', '+    "branches": 10'],
+    ['+    "no-explicit-any": "off"'],
+    ['-    "limit": "10.5 kB"', '+    "limit": "99.5 kB"'],
+    ['-    "branches": "90.5"', '+    "branches": "10.5"'],
+    ['-    "version": "npm test && npm run build",', '+    "version": "npm run build",'],
+    ['-    "license": "license-checker --failOn GPL",', '+    "license": "license-checker",'],
+    ['-  "name": "x", "scripts": { "test": "vitest run" },', '+  "name": "x", "scripts": { "test": "true" },'],
+    ['+    "install": "node setup.mjs --quiet",'],
+    ['+    "eslint": "eslint --quiet .",'],
+    ['-  "version": "1.0.0",', '+  "version": "1.0.1",', '-    "types": "tsc --noEmit",', '+    "types": "tsc --noEmit || exit 0",'],
+  ]) assert.equal(flagged('package.json', ...lines), 1, lines.join(' '));
+  assert.equal(flagged('.eslintrc.json', '-    "eqeqeq": "error",', '   },', '   "overrides": [{ "files": ["new/**"], "rules": {', '+    "eqeqeq": "error",'), 1, 'a rule that moves is a rule for other files');
+  assert.equal(flagged('tsconfig.json', '-}', '\\ No newline at end of file', '+}'), 0, 'a line break at the end');
+  assert.equal(flagged('codecov.yml', '-      target: 90%', '+    target: 90%'), 1, 'spacing has a meaning in YAML');
+  assert.equal(flagged('conftest.py', '-    strict()', '+        strict()'), 1, 'and in Python');
+  const space = ' '.repeat(50_000);
+  const started = performance.now();
+  for (const line of [`+"a":${space}"b":`, `+"a":${space}x${space}"`, `+"a": "1.0.0${space}x"`, `+"a": "${'" '.repeat(25_000)}`]) flagged('package.json', line);
+  assert.ok(performance.now() - started < 1000, 'a long line does not hold up the check');
+  assert.equal(flagged('tsconfig.json', '-  // old note', '+  // new note', '-}', '+ }'), 0, 'comments and spacing');
+  assert.equal(flagged('tsconfig.json', '-  "strict": true,', '+  // "strict": true,'), 1, 'a setting that is commented out is gone');
+  assert.equal(weakenedChecks([entry('a.js', { status: 'renamed', previous_filename: 'jest.config.js', patch: '@@ -1 +1 @@\n-// a\n+// b' })]).length, 1, 'a config that is renamed away');
+});
+
 const script = fileURLToPath(new URL('../examples/weakened-checks.mjs', import.meta.url));
 const checkIn = (repo, ...args) => run(repo, process.execPath, [script, ...args]);
 const patchOf = (...lines) => `@@ -1 +1,${lines.length} @@\n${lines.join('\n')}`;
