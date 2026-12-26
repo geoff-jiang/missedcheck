@@ -111,7 +111,7 @@ export function createWorkflowPatch(directory, { ref = 'HEAD', noOtherTests = fa
   if (workflows.some(({ status }) => status === 'present')) return { patch: '' };
   const existing = workflows.filter(({ status }) => status === 'candidate' || status === 'unclear');
   if (existing.length) {
-    throw new NeedsChoice(`A workflow already runs tests after a push. Extend it instead with "patch --workflow <path>":\n${existing.map((workflow) => `  ${workflow.path}`).join('\n')}\nIf it also publishes or uses secrets, write a separate one with "patch --create --run test".`);
+    throw new NeedsChoice(`A workflow already runs tests after a push. Extend it instead with "patch --workflow <path>":\n${existing.map((workflow) => `  ${workflow.path}`).join('\n')}\nIf it also publishes, write a separate one with "patch --create --run test".`);
   }
   if (source.files.includes(path)) throw new Error(`${path} already exists`);
   const { test } = manifest.scripts;
