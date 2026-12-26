@@ -8,6 +8,9 @@ several times as long.
 
 When you review a change, read `CODING_STANDARDS.md`.
 
+Before opening a PR that changes `src/` or `examples/`, have a separate agent review it against
+`CODING_STANDARDS.md`.
+
 ## Agent skills
 
 ### Issue tracker
