@@ -60,7 +60,7 @@ function valueIn(manager, text) {
   const reader = {
     pnpm: () => parse(text)?.minimumReleaseAge,
     yarn: () => parse(text)?.npmMinimalAgeGate,
-    npm: () => /^\s*min-release-age\s*=\s*(.*?)\s*$/m.exec(text)?.[1],
+    npm: () => /^\s*min-release-age\s*=(.*)$/m.exec(text)?.[1].trim(),
     bun: () => {
       let inInstall = false;
       for (const line of text.split('\n')) {
@@ -105,7 +105,7 @@ function checkManager(facts, manager) {
     value = files.includes(tool.file) ? valueIn(manager, read(tool.file)) : undefined;
     // pnpm 10 reads .npmrc too. From 11 only auth and registry settings are read there.
     if (manager === 'pnpm' && value === undefined && files.includes('.npmrc')) {
-      const line = /^\s*minimum-release-age\s*=\s*(.*?)\s*$/m.exec(read('.npmrc'))?.[1];
+      const line = /^\s*minimum-release-age\s*=(.*)$/m.exec(read('.npmrc'))?.[1].trim();
       if (line !== undefined && pin && pin[0] >= 11) return result({ wait: true, sentence: `${code('.npmrc')} sets ${code('minimum-release-age')}, which ${pinnedAs} does not read. From pnpm 11 only ${code('pnpm-workspace.yaml')} counts.` });
       if (line !== undefined && !pin) return result({ unknown: `${code('.npmrc')} sets ${code('minimum-release-age')}, which pnpm 11 and later do not read, and no pnpm version is pinned` });
       if (line !== undefined) [value, where] = [line, '.npmrc'];

@@ -10,7 +10,7 @@ const minimumSeconds = 60;
 const testRunner = /(?:^|\s)(node(?=\s(?:\S+\s)*--test(?:\s|$))|bun(?=\stest\b)|vitest|jest|mocha|ava)(?=\s|$)/;
 const testScriptFile = /[._-](?:test|spec)\.[cm]?[jt]sx?$/;
 // A command, not only a path, that runs a part: a test file, a placeholder for one, or a filter by name.
-const runsOne = /(?<![\w./-])(?:--test|test(?::[\w:-]+)?|vitest|jest|mocha|ava)(?=\s).*(?:[._-](?:test|spec)\.|[<[{][^>\]}]*(?:file|path|name|pattern)|path\/to|\s(?:-t|--testNamePattern|--test-name-pattern|--testPathPatterns?|--grep)\b)/i;
+const runsOne = /(?<![\w./-])(?:--test|test(?::[\w:-]+)?|vitest|jest|mocha|ava)(?=\s).*(?:[._-](?:test|spec)\.|[<[{][^<[{>\]}]*(?:file|path|name|pattern)|path\/to|\s(?:-t|--testNamePattern|--test-name-pattern|--testPathPatterns?|--grep)\b)/i;
 // Tests that reach real services or start a browser are not what an agent runs after an edit.
 const reachesOut = /live|e2e|end-to-end|integration|smoke|browser|playwright|cypress/i;
 const takesValue = /^(?:--import|--require|-r|--loader|--experimental-loader|--config|-c|--project|--root|--env-file)$/;

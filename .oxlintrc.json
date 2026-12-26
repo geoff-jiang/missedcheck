@@ -1,9 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": ["./scripts/slow-pattern.mjs"],
   "categories": {
     "correctness": "error"
   },
   "rules": {
+    "teralyst/slow-pattern": "error",
     "no-unused-vars": [
       "error",
       {
@@ -13,5 +15,8 @@
     ],
     "no-control-regex": "off",
     "unicorn/prefer-string-starts-ends-with": "off"
-  }
+  },
+  "overrides": [
+    { "files": ["test/**"], "rules": { "teralyst/slow-pattern": "off" } }
+  ]
 }

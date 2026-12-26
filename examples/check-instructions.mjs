@@ -13,7 +13,7 @@ const vendored = /(?:^|\/)(?:node_modules|dist)\//;
 // A path has a folder in it and ends in a slash or a file name with an extension. Aliases, globs and placeholders do not match.
 const filePath = /^(?:\.{1,2}\/)*(?:[\w.()+-]+\/)+(?:[\w.()+-]*\.[A-Za-z]\w{0,7})?$/;
 // With "run", so that "pnpm install" and "yarn add" are never taken for scripts. "pnpm run", "pnpm --filter web run", "yarn workspace web run".
-const scriptCall = /\b(npm|pnpm|yarn|bun)\s+(?:(?:(?:--filter|-F)[=\s]+|workspace\s+)([^\s"'`]+)\s+)?(?:run|run-script)\s+([^\s"'`;&|)]+)/g;
+const scriptCall = /\b(npm|pnpm|yarn|bun)\s+(?:(?:(?:--filter|-F)[=\s]+|workspace\s+)([^\s"'`=][^\s"'`]*)\s+)?(?:run|run-script)\s+([^\s"'`;&|)]+)/g;
 const placeholder = /[<>{}*$[\]!^…]|\.\.\.|^-|[:.-]$/;
 
 const scriptWord = /:|^(?:dev|start|serve|build|test|lint|format|fmt|type-?check|check|verify|clean|setup|seed|migrate|generate|codegen|preview|watch|release|deploy)(?:-|$)/;

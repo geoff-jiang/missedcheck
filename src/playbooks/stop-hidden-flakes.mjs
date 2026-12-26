@@ -22,9 +22,9 @@ const count = (value) => (value === 'undefined' || value === 'false' ? 0 : /^\d+
 // The retries a value gives on CI, or undefined when only running the config could tell.
 function retriesOn(value) {
   if (count(value) !== undefined) return count(value);
-  const [, condition, yes, no] = /^(.+?)\s*\?\s*(\w+)\s*:\s*(\w+)$/.exec(value) ?? [];
+  const [, condition, yes, no] = /^(.+?)\?\s*(\w+)\s*:\s*(\w+)$/.exec(value) ?? [];
   if (condition === undefined || count(yes) === undefined || count(no) === undefined) return undefined;
-  const ci = /^(!*)\s*\(?\s*(?:process\.env\.CI|isCI|CI)\s*\)?$/.exec(condition);
+  const ci = /^(!*)\s*(?:\(\s*)?(?:process\.env\.CI|isCI|CI)\s*\)?$/.exec(condition.trimEnd());
   if (ci) return count(ci[1].length % 2 ? no : yes);
   return count(yes) > 0 === count(no) > 0 ? Math.min(count(yes), count(no)) : undefined;
 }

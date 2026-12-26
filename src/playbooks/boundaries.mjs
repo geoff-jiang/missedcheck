@@ -9,7 +9,7 @@ const sourceGlobs = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.cjs', '*.mts'
 const sourceFile = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
 // An import, require or re-export that starts with ../, as git grep -P reads it, and as the script reads it.
 const parentImport = String.raw`(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"]\.\./`;
-const specifier = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*(['"])(\.\.\/[^\n]*?)\1/g;
+const specifier = /(?:\bfrom|\bimport|\brequire)\s*(?:\(\s*)?(['"])(\.\.\/[^\n]*?)\1/g;
 const execute = { npm: 'npx', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx' };
 const runScript = { npm: 'npm run', pnpm: 'pnpm run', yarn: 'yarn run', bun: 'bun run' };
 const removeCommand = { npm: 'npm uninstall', pnpm: 'pnpm remove', yarn: 'yarn remove', bun: 'bun remove' };
