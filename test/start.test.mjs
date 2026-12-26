@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { formatStart, readStart } from '../src/start.mjs';
-import { base, cli, commitAll, fakeGitHub, fixture, git, mergeBranch, pullRequestFixture, squash, write } from './helpers.mjs';
+import { base, cli, commitAll, fakeGitHub, fixture, git, mergeBranch, pullRequestFixture, squash, workflow, write } from './helpers.mjs';
 
 const json = (value) => JSON.stringify(value);
 const guide = (repo, github = fakeGitHub({ required: { classic: ['test'] } })) => formatStart(readStart(repo, { github, now: base }));
@@ -20,7 +20,7 @@ function healthy(t) {
 
 test('a healthy repository: one recommended area, and none that only hold tests, documents, copies or one-way doors', (t) => {
   const text = guide(healthy(t));
-  assert.match(section(text, 'Basics first'), /The tests run on pull requests/);
+  assert.match(section(text, 'Basics first'), /`\.github\/workflows\/ci\.yml` runs the tests on pull requests\. Nothing to do first/);
   const candidates = section(text, 'Choose one area');
   assert.match(candidates, /I recommend `apps\/web`/);
   assert.match(candidates, /with tests of its own/);
@@ -57,12 +57,18 @@ test('an empty project, and one without tests, are asked to add checks first', (
 });
 
 test('no pull request runs the tests: patch comes before everything else', (t) => {
-  const text = guide(fixture(t));
+  const repo = fixture(t);
+  assert.match(section(guide(repo), 'Basics first'), /TypeScript but no type check/);
+  assert.doesNotMatch(section(guide(repo), 'Basics first'), /No pull request/, 'a push to any branch is tested');
+  git(repo, 'rm', '-q', workflow);
+  commitAll(repo, 'No workflow');
+  const text = guide(repo);
   assert.match(section(text, 'Basics first'), /No pull request runs the tests\. Do this before everything else.*`teralyst patch \| git apply`.*`teralyst patch --create \| git apply`/);
-  const other = fixture(t);
-  write(other, '.circleci/config.yml', 'version: 2.1\n');
-  commitAll(other, 'Another CI');
-  assert.match(section(guide(other), 'Basics first'), /Another CI system exists/);
+  write(repo, '.circleci/config.yml', 'version: 2.1\n');
+  commitAll(repo, 'Another CI');
+  assert.match(section(guide(repo), 'Basics first'), /Another CI system exists/);
+  const tox = pullRequestFixture(t, { test: 'uv run tox' });
+  assert.match(section(guide(tox), 'Basics first'), /Unknown: part of the workflows cannot be read \(`test`: it runs `uv run tox`/);
 });
 
 test('TypeScript without a type check is said', (t) => {
@@ -105,6 +111,8 @@ test('the numbers of a folder include the folders inside it', (t) => {
   const text = section(guide(repo), 'Choose one area');
   assert.match(text, /- `src`: 2 merged changes, 1 of 1 fix reworked within 14 days, 5 lines, /);
   assert.doesNotMatch(text, /- `src\/api`/);
+  squash(repo, 'Revert "Fix the route" (#3)', { 'src/api/route.ts': 'a\nb\n' }, 25);
+  assert.match(section(guide(repo), 'Choose one area'), /3 merged changes, 2 of 2 fixes and reverts reworked within 14 days/, 'the part is never larger than the whole');
 });
 
 test('a repository with areas skips them, keeps what it has, and says which per-area playbooks are in place', (t) => {

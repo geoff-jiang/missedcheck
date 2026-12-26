@@ -9,7 +9,8 @@ const unreadRunner = /^(?:(?:pnpm|yarn|npx|bunx)\s+)?(?:just|make|task|mise|turb
 const scriptRunner = /^(?:\w+=\S+\s+)*(?:\.\.?\/|(?:node|npm|pnpm|yarn|bun|npx|bunx|nub|deno|bash|sh)\s)/;
 // npm's placeholder, or a runner that waits for edits.
 export const neverPasses = /no test specified|--watch(?:All)?(?!\S*=false)\b|\b(?:vitest|jest) watch\b/;
-const sensitiveStep = /publish|deploy|release/i;
+// Logging in to a container registry is how a workflow that pushes images starts. `push: true` of an action is read as `--push`.
+const sensitiveStep = /publish|deploy|release|gh-pages|changesets\/action|wrangler-action|(?<!@)\bvercel\b|twine upload|s3 sync|--push\b|(?:docker|podman|compose)(?:\/login-action| login| push)/i;
 
 export const isTestScript = (name) => /^test(?:$|[:-])/.test(name) && !/watch|debug|ui$/.test(name);
 
@@ -67,7 +68,7 @@ export function expandMatrix(run, matrix) {
   }).join('\n');
 }
 
-function runsOnEveryBranch(events) {
+export function runsOnEveryBranch(events) {
   const { branches, tags, 'tags-ignore': tagsIgnore, ...filters } = events.push ?? {};
   return 'push' in events && !Object.keys(filters).length
     && (branches ? asList(branches).includes('**') && !branches.some((name) => name.startsWith('!')) : !tags && !tagsIgnore);
@@ -152,8 +153,10 @@ export function inspectWorkflow(text, scripts) {
     risks.add('it uses a self-hosted runner, which would execute pull-request code');
   }
   if (jobs.some((job) => job?.environment || asList(job?.steps).some((step) =>
-    sensitiveStep.test(`${step?.run ?? ''} ${step?.uses ?? ''}`)))) {
+    sensitiveStep.test(`${step?.run ?? ''} ${step?.uses ?? ''} ${step?.with?.push ? '--push' : ''}`)))) {
     risks.add('it appears to publish, deploy, or release');
+    // Without `permissions`, the token of a workflow may be allowed to write.
+    if (/GITHUB_TOKEN|github\.token/.test(JSON.stringify(value)) && !(value.permissions ?? jobs.some((job) => job?.permissions))) risks.add('its token may be allowed to write');
   }
 
   result.testsEveryBranch = runsOnEveryBranch(events);

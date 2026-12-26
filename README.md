@@ -77,6 +77,7 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 
 | Playbook | Suggested when |
 | --- | --- |
+| `tests-on-pull-requests` | `package.json` has tests, and no pull request runs them |
 | `require-checks` | A pull request can merge while its tests, types or lint fail |
 | `lint-and-types` | 20 or more JavaScript or TypeScript files with no linter, or TypeScript that nothing type-checks |
 | `check-instructions` | `AGENTS.md` or `CLAUDE.md` names files or scripts that don't exist, or is too long |
@@ -100,9 +101,10 @@ or unknown, with the reason. `--only <playbook>` prints one, and `--json` gives 
 
 Playbooks read files, Git history and the GitHub API. They never run your scripts, edit your
 checkout, or use AI. A fact that cannot be read is "unknown", and unknown never prompts a
-suggestion. Pull requests and required checks come from the GitHub CLI, and history needs a full
-clone, not a shallow one. Bot pull requests and vendored, generated, example, fixture and template
-files are left out. "Recent" means the last 60 merged pull requests or 90 days, whichever is fewer.
+suggestion. An unknown command, such as `tox`, or an action named after a check makes a job unknown,
+never "runs no tests". Pull requests and required checks come from the GitHub CLI, and history needs a
+full clone, not a shallow one. Bot pull requests and vendored, generated, example, demo, fixture and
+template files are left out. "Recent" means the last 60 merged pull requests or 90 days, whichever is fewer.
 Pull request titles and bodies are never printed.
 
 **Decide.** Suggestions are advice. Lanes are what the team chooses, in `teralyst.json` on the
@@ -185,7 +187,9 @@ requests at all, write one:
 teralyst patch --create > tests.patch
 ```
 
-It uses your package manager and your `test` script. First it looks at the checks on recently
+It uses your package manager and your `test` script. GitHub Actions is free for public repositories on
+standard runners; in a private one, runs use your plan's minutes. GitHub holds the first run of a new
+contributor until a maintainer approves it. First it looks at the checks on recently
 merged pull requests and stops if another service such as CircleCI may already run your tests. If
 tests need a build first, add `--before 'npm run build'`. To run lint or a type check too, add
 `--run lint --run typecheck`. Open the result as a pull request to see it pass before you merge it.

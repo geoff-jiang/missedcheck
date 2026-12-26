@@ -217,7 +217,7 @@ test('an existing CODEOWNERS file in another place is named, and text from the r
 
 test('suggest prints the whole playbook, and nothing is changed', (t) => {
   const repo = repoWith(t, { 'migrations/1.sql': 'x' });
-  const result = suggest(repo, { github: github() });
+  const result = suggest(repo, { all: true, github: github() });
   const text = formatSuggestion({ ...result, suggestion: result.results.find(({ name }) => name === 'guard-one-way-doors') });
   assert.match(text, /^# Send hard-to-undo changes to a named person\n/);
   assert.deepEqual(text.split('\n').filter((line) => /^## /.test(line)), ['## Why it applies here', '## Steps for your coding agent', '## How to prove it works', '## How to undo it', '## Cost and risk']);

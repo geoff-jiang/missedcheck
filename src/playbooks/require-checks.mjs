@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { firstMissing } from '../facts.mjs';
+import { firstMissing, unseen } from '../facts.mjs';
 import { block, code, indent, shell } from '../markdown.mjs';
 
 // A job named "test (${{ matrix.os }})" shows up as "test (ubuntu-latest)", and a matrix job without a name as "test (a, b)".
@@ -62,11 +62,9 @@ export default {
     const all = workflows.flatMap(({ path, filtered, onPullRequest, into, jobs }) => jobs.map((job) => ({ ...job, file: path, filtered, onPullRequest, into })));
     const onPullRequests = all.filter(({ onPullRequest }) => onPullRequest);
     const candidates = onPullRequests.filter(({ runs }) => runs.length);
-    const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...onPullRequests.filter(({ unreadable }) => unreadable).map(({ name, unreadable }) => `${code(name)}: ${unreadable}`)];
     if (!candidates.length) {
-      const targeted = workflows.find((workflow) => workflow.targeted);
-      if (targeted) return { unknown: `${code(targeted.path)} runs on pull_request_target, which this tool does not read, so it is not known whether a pull request job runs checks` };
-      return blind.length ? { unknown: `part of the workflows cannot be read (${blind[0]}), so it is not known whether a pull request job runs checks` }
+      const [blind] = unseen(workflows);
+      return blind ? { unknown: `part of the workflows cannot be read (${blind}), so it is not known whether a pull request job runs checks` }
         : { applies: false, because: 'no pull request job runs tests, a type check or lint' };
     }
 
@@ -81,6 +79,7 @@ export default {
     const open = checking.filter((job) => !covered.has(job));
     if (!open.length) return { applies: false, because: `${code(branch)} already requires every pull request job that runs tests, types or lint` };
     if (checking.some((job) => job.runs.includes('tests') && covered.has(job))) return { applies: false, because: `${code(branch)} already requires a job that runs the tests` };
+    const blind = [...workflows.filter(({ missing }) => missing).map(({ missing }) => missing), ...onPullRequests.filter((job) => job.unreadable ?? (covered.has(job) && job.unsure)).map(({ name, unreadable, unsure }) => `${code(name)}: ${unreadable ?? unsure}`)];
     const unmatched = names.filter((name) => !all.some((job) => matchesCheck(job, name)));
     if (names.length && (unmatched.length || blind.length)) {
       return { unknown: `${code(branch)} requires ${list(names)}, and this tool cannot tell whether they run the tests: ${unmatched.length ? `no job in the workflows is named ${list(unmatched)}` : blind[0]}` };

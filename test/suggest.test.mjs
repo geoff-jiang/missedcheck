@@ -11,7 +11,7 @@ const detect = (repo, options) => requireChecks.detect(readFacts(repo, { github:
 const checks = { test: 'npm test', lint: 'npm run lint' };
 
 test('the playbooks are listed in order, each with the same shape', () => {
-  assert.deepEqual(playbooks.map(({ name }) => name), ['require-checks', 'lint-and-types', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'protect-the-tests', 'fix-needs-failing-test', 'freeze-old-problems', 'ban-pattern', 'review-rules', 'quiet-check', 'run-one-test', 'one-command-setup', 'show-your-work', 'boundaries', 'safe-migrations', 'dependency-wait', 'check-before-finishing', 'no-new-any', 'smaller-prs']);
+  assert.deepEqual(playbooks.map(({ name }) => name), ['tests-on-pull-requests', 'require-checks', 'lint-and-types', 'check-instructions', 'guard-one-way-doors', 'stop-hidden-flakes', 'protect-the-tests', 'fix-needs-failing-test', 'freeze-old-problems', 'ban-pattern', 'review-rules', 'quiet-check', 'run-one-test', 'one-command-setup', 'show-your-work', 'boundaries', 'safe-migrations', 'dependency-wait', 'check-before-finishing', 'no-new-any', 'smaller-prs']);
   for (const playbook of playbooks) {
     assert.deepEqual(Object.keys(playbook).sort(), ['after', 'cost', 'detect', 'name', 'proof', 'steps', 'title', 'undo']);
     for (const name of playbook.after) assert.ok(playbooks.some((other) => other.name === name), `${playbook.name} waits for ${name}`);
@@ -230,7 +230,7 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
   assert.equal(data.suggestion.name, 'require-checks');
   assert.deepEqual(data.results.map(({ name }) => name), playbooks.map(({ name }) => name));
   assert.deepEqual(data.suggestion.steps.length, 6);
-  assert.equal(JSON.parse(cliWith(repo, env, 'suggest', '--json').stdout).results.length, 1);
+  assert.equal(JSON.parse(cliWith(repo, env, 'suggest', '--json').stdout).results.length, 2);
 
   assert.match(cli(pullRequestFixture(t), 'suggest', '--all', '--json').stdout, /no origin remote/);
   assert.notEqual(cli(repo, 'status', '--all').status, 0);
@@ -238,7 +238,7 @@ test('the command line: suggest, --all and --json, with a stand-in for gh', (t) 
 
 test('checks that run on pull_request_target are unknown, and a bot on that event is not a check', (t) => {
   const repo = pullRequestFixture(t, { test: 'npm test' }, { on: 'pull_request_target' });
-  assert.match(detect(repo).unknown, /`\.github\/workflows\/ci\.yml` runs on pull_request_target/);
+  assert.match(detect(repo).unknown, /`\.github\/workflows\/ci\.yml` runs on `pull_request_target`/);
   const bot = pullRequestFixture(t, { label: 'echo label' }, { on: 'pull_request_target' });
   assert.equal(detect(bot).applies, false);
 });
@@ -281,6 +281,6 @@ test('--only prints one playbook, and its steps whenever the check could fill th
   assert.match(formatOnly(not), /This does not apply: .*\n$/);
   assert.doesNotMatch(formatOnly(not), /## Steps/);
   assert.match(formatOnly({ ...applies, status: 'unknown', reason: 'counting needs a lint run' }), /could not be decided: counting needs a lint run\. The steps are here[\s\S]*## Steps/);
-  assert.throws(() => suggestOnly(repo, 'nope', { github: fakeGitHub({}) }), /Unknown playbook\. Choose one of: require-checks, /);
+  assert.throws(() => suggestOnly(repo, 'nope', { github: fakeGitHub({}) }), /Unknown playbook\. Choose one of: tests-on-pull-requests, require-checks, /);
   assert.match(cli(repo, 'suggest', '--only', 'require-checks', '--all').stderr, /--only applies to suggest, without/);
 });
