@@ -197,8 +197,10 @@ The usual reasons a new workflow fails are a missing build step, files that exis
 machine, and tests that expect your timezone. That is worth knowing too: it means the tests don't
 pass for a new contributor either.
 
-`patch` exits with code 2 when it needs a decision, for example when a workflow uses secrets or two
-workflows qualify. Pass `--workflow <path>` to decide.
+`patch` exits with code 2 when it needs a decision, for example when two workflows qualify. Pass
+`--workflow <path>` to decide. It never extends a workflow that has secrets, a token that can write or a
+self-hosted runner, because any of its steps might deploy. Use `--create` there, or read the steps and
+add `pull_request` by hand.
 
 ## Make Claude Code run your checks
 

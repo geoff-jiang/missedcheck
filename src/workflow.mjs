@@ -1,4 +1,5 @@
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
+import { code } from './markdown.mjs';
 
 // "npm test" needs no "run". pnpm, Yarn and Bun allow that for every script.
 const scriptCall = /(?:^|&&|\|\||;|\s)(?:(?:npm|pnpm|yarn|bun|nub)\s+(?:(?:run|run-script)\s+["']?(\/\^?[\w:.-]+\*?\/|[\w:.-]+)|(test[\w:.-]*))|(?:pnpm|yarn|bun|nub)\s+(\w[\w:.-]*))/gm;
@@ -10,7 +11,10 @@ const scriptRunner = /^(?:\w+=\S+\s+)*(?:\.\.?\/|(?:node|npm|pnpm|yarn|bun|npx|b
 // npm's placeholder, or a runner that waits for edits.
 export const neverPasses = /no test specified|--watch(?:All)?(?!\S*=false)\b|\b(?:vitest|jest) watch\b/;
 // Logging in to a container registry is how a workflow that pushes images starts. `push: true` of an action is read as `--push`.
-const sensitiveStep = /publish|deploy|release|gh-pages|changesets\/action|wrangler-action|(?<!@)\bvercel\b|twine upload|s3 sync|--push\b|(?:docker|podman|compose)(?:\/login-action| login| push)/i;
+const sensitiveStep = /publish|deploy|release|gh-pages|changesets\/action|wrangler-action|(?<!@)\bvercel\b|twine upload|s3 sync|--push\b|(?:docker|podman|compose)(?:\/login-action| login| push)|\bgit\b[^;&|\n]*\spush(?![\w.-])|lerna version/i;
+// Actions that only prepare or report. Any other one can use the token of the workflow without naming it.
+const harmlessAction = /^(?:actions\/(?:checkout|cache|upload-artifact|download-artifact)|(?:actions|docker|browser-actions)\/setup-[\w-]+|pnpm\/action-setup|oven-sh\/setup-bun|denoland\/setup-deno|ruby\/setup-ruby|astral-sh\/setup-uv|jdx\/mise-action|step-security\/harden-runner|dorny\/paths-filter|tj-actions\/changed-files|codecov\/codecov-action|coverallsapp\/github-action|cypress-io\/github-action)(?:\/[\w./-]+)?@/;
+const hostedRunner = /^(?:ubuntu|windows|macos)-(?:latest|slim|\d[\d.]*)(?:-(?:arm|intel|large|xlarge|vs\d+))?$/i;
 
 export const isTestScript = (name) => /^test(?:$|[:-])/.test(name) && !/watch|debug|ui$/.test(name);
 
@@ -63,7 +67,7 @@ function readStep(run, scripts) {
 export function expandMatrix(run, matrix) {
   return run.split('\n').flatMap((line) => {
     const key = line.match(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/)?.[1];
-    const values = [...asList(matrix?.[key]), ...asList(matrix?.include).map((entry) => entry?.[key])].filter((value) => typeof value === 'string');
+    const values = matrixValues(matrix, key).filter((value) => typeof value === 'string');
     return values.length ? values.map((value) => line.replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (match, name) => (name === key ? value : match))) : [line];
   }).join('\n');
 }
@@ -84,6 +88,14 @@ const grantsWrite = (permissions) =>
   permissions === 'write-all' || Object.values(permissions ?? {}).includes('write');
 
 const asList = (value) => (Array.isArray(value) ? value : []);
+
+const matrixValues = (matrix, key) => [...asList(matrix?.[key]), ...asList(matrix?.include).map((entry) => entry?.[key])];
+
+// The runners a job asks for, with those its matrix lists. A group of runners stays an object, whose name nobody here knows.
+const runnersOf = (job) => [job?.['runs-on'] ?? []].flat().flatMap((label) => {
+  const listed = matrixValues(job.strategy?.matrix, /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(label)?.[1]).filter(Boolean).flat();
+  return listed.length ? listed : [label];
+}).map((label) => (typeof label === 'string' ? label : JSON.stringify(label)));
 
 function parse(text) {
   const document = parseDocument(text);
@@ -114,6 +126,7 @@ export function inspectWorkflow(text, scripts) {
   const events = eventMap(value.on);
   const reasons = new Set();
   const risks = new Set();
+  const access = new Set();
   result.events = Object.keys(events);
 
   for (const [id, job] of Object.entries(value.jobs ?? {})) {
@@ -127,14 +140,14 @@ export function inspectWorkflow(text, scripts) {
       if (!testScripts.length) continue;
       jobRunsTests = true;
       result.tests.push({ job: id, scripts: testScripts });
-      if (step.if !== undefined) reasons.add(`the test step in job \`${id}\` is conditional`);
-      if (step['continue-on-error']) reasons.add(`the test step in job \`${id}\` is allowed to fail`);
-      if (step['working-directory']) reasons.add(`the test step in job \`${id}\` runs in another directory`);
-      if (/\||\bset \+e\b/.test(step.run)) reasons.add(`the shell command in job \`${id}\` may hide a test failure`);
+      if (step.if !== undefined) reasons.add(`the test step in job ${code(id)} is conditional`);
+      if (step['continue-on-error']) reasons.add(`the test step in job ${code(id)} is allowed to fail`);
+      if (step['working-directory']) reasons.add(`the test step in job ${code(id)} runs in another directory`);
+      if (/\||\bset \+e\b/.test(step.run)) reasons.add(`the shell command in job ${code(id)} may hide a test failure`);
     }
     if (!jobRunsTests) continue;
-    if (job.if !== undefined) reasons.add(`job \`${id}\` is conditional`);
-    if (job['continue-on-error']) reasons.add(`job \`${id}\` is allowed to fail`);
+    if (job.if !== undefined) reasons.add(`job ${code(id)} is conditional`);
+    if (job['continue-on-error']) reasons.add(`job ${code(id)} is allowed to fail`);
   }
   if (!result.tests.length) {
     if (result.unreadCommands.length) result.status = 'unknown';
@@ -143,21 +156,28 @@ export function inspectWorkflow(text, scripts) {
 
   result.testJobNames = testJobNames(value.jobs, result.tests.map(({ job }) => job));
   const jobs = Object.values(value.jobs);
+  // GitHub ignores case in an expression, and a line break in one is a space.
+  const whole = JSON.stringify(value).replace(/\\[nrt]/g, ' ');
   if (grantsWrite(value.permissions) || jobs.some((job) => grantsWrite(job?.permissions))) {
-    risks.add('it grants write permissions');
+    access.add('it grants write permissions');
   }
-  if (/\bsecrets\b(?!\.GITHUB_TOKEN\b)/.test(JSON.stringify(value))) {
-    risks.add('it uses repository secrets, which pull requests from forks do not receive');
+  if (jobs.some((job) => job?.secrets) || /\bsecrets\s*(?:\.\s*(?!GITHUB_TOKEN\b)\w|\[|\))/i.test(whole)) {
+    access.add('it uses repository secrets, which pull requests from forks do not receive');
   }
-  if (jobs.some((job) => JSON.stringify(job?.['runs-on'] ?? '').includes('self-hosted'))) {
-    risks.add('it uses a self-hosted runner, which would execute pull-request code');
-  }
-  if (jobs.some((job) => job?.environment || asList(job?.steps).some((step) =>
-    sensitiveStep.test(`${step?.run ?? ''} ${step?.uses ?? ''} ${step?.with?.push ? '--push' : ''}`)))) {
-    risks.add('it appears to publish, deploy, or release');
-    // Without `permissions`, the token of a workflow may be allowed to write.
-    if (/GITHUB_TOKEN|github\.token/.test(JSON.stringify(value)) && !(value.permissions ?? jobs.some((job) => job?.permissions))) risks.add('its token may be allowed to write');
-  }
+  const strange = jobs.flatMap(runnersOf).find((runner) => !hostedRunner.test(runner));
+  if (/self-hosted/i.test(JSON.stringify(jobs.map((job) => [job?.['runs-on'], job?.strategy?.matrix])))) {
+    access.add('it uses a self-hosted runner, which would execute pull-request code');
+  } else if (strange) risks.add(`it runs on ${code(strange)}, which may be a machine of your own that would execute pull-request code`);
+  const publishes = jobs.some((job) => job?.environment || sensitiveStep.test(job?.uses) || asList(job?.steps).some((step) => {
+    const run = expandMatrix(String(step?.run ?? ''), job.strategy?.matrix);
+    return [run, step?.uses, step?.with?.push && '--push', ...[...scriptsReachedBy(run, scripts)].map((name) => scripts[name])].some((part) => sensitiveStep.test(part));
+  }));
+  if (publishes) risks.add('it appears to publish, deploy, or release');
+  // Without `permissions`, the token of a workflow may be allowed to write.
+  const open = value.permissions ? [] : jobs.filter((job) => job && !job.permissions);
+  if (open.length && /\bGITHUB_TOKEN\b|\bgithub\s*(?:\.\s*token\b|\[\s*'token')|toJSON\(\s*github\s*\)/i.test(whole)) (publishes ? access : risks).add('it uses its token, which may be allowed to write');
+  const unknown = open.flatMap((job) => [job.uses, ...asList(job.steps).map((step) => step?.uses)]).find((uses) => typeof uses === 'string' && !harmlessAction.test(uses));
+  if (unknown) risks.add(`it uses ${code(unknown)}, which this tool does not know, and its token may be allowed to write`);
 
   result.testsEveryBranch = runsOnEveryBranch(events);
 
@@ -176,9 +196,10 @@ export function inspectWorkflow(text, scripts) {
     && !('branches' in events.push || 'branches-ignore' in events.push)) {
     result.status = 'unsupported';
     reasons.add('its push trigger only covers tags');
-  } else if (risks.has('it appears to publish, deploy, or release') && risks.size > 1) {
+  } else if (access.size) {
+    // What each step does with that access cannot be told from its text, so no step is judged.
     result.status = 'unsupported';
-    reasons.add('it is a release workflow');
+    for (const each of [...access, ...risks]) reasons.add(each);
   } else {
     for (const risk of risks) reasons.add(risk);
     if ('pull_request_target' in events) reasons.add('it already runs on pull_request_target');

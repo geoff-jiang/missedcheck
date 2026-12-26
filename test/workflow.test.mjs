@@ -7,13 +7,13 @@ const workflow = ({ on = 'push', top = '', job = '', step = '', run = 'npm test'
 ${top}
 jobs:
   test:
-    runs-on: ubuntu-latest
+    ${job.startsWith('runs-on') ? '' : 'runs-on: ubuntu-latest'}
     ${job}
     steps:
       - run: ${run}
         ${step}
 `;
-const status = (options) => inspectWorkflow(workflow(options), scripts).status;
+const status = (options) => inspectWorkflow(workflow(options), { ...scripts, site: 'npm test && git push origin HEAD:gh-pages' }).status;
 
 test('each trigger layout gains only a pull_request trigger', () => {
   const jobs = 'jobs: {}\n';
@@ -76,30 +76,68 @@ test('tests are found however a workflow calls them', () => {
 test('release workflows and default pull request types raise no question', () => {
   assert.equal(status({ top: 'permissions: write-all', run: 'npm test && npm publish' }), 'unsupported');
   assert.equal(status({ top: 'permissions: write-all', run: 'npm test && docker push acme/app' }), 'unsupported', 'pushing an image is a release');
-  const after = (step, job = 'env: { T: "${{ secrets.T }}" }') => inspectWorkflow(`${workflow({ job })}      - ${step}\n`, scripts).status;
-  for (const step of ['{ uses: docker/build-push-action@v6, with: { push: true } }', 'run: docker buildx build --push .', 'uses: cloudflare/wrangler-action@v3', 'run: vercel --prod', 'run: twine upload dist/*', 'uses: changesets/action@v1', 'uses: peaceiris/actions-gh-pages@v4']) assert.equal(after(step), 'unsupported', step);
+  const after = (step, job = '') => inspectWorkflow(`${workflow({ job })}      - ${step}\n`, scripts).status;
+  for (const step of ['{ uses: docker/build-push-action@v6, with: { push: true } }', 'run: docker buildx build --push .', 'uses: cloudflare/wrangler-action@v3', 'run: vercel --prod', 'run: twine upload dist/*', 'uses: changesets/action@v1', 'uses: peaceiris/actions-gh-pages@v4', 'run: git push']) assert.equal(after(step), 'unclear', step);
   assert.equal(after('run: docker login ghcr.io -p ${{ secrets.GITHUB_TOKEN }}', ''), 'unsupported', 'the token may be allowed to write');
-  for (const [step, job] of [['{ uses: docker/build-push-action@v6, with: { push: false } }'], ['run: docker login ghcr.io -p ${{ secrets.GITHUB_TOKEN }}', 'permissions: { packages: read }']]) assert.equal(after(step, job), 'unclear', step);
+  for (const [step, job] of [['run: docker login ghcr.io -p ${{ secrets.GITHUB_TOKEN }}', 'permissions: { packages: read }']]) assert.equal(after(step, job), 'unclear', step);
   const typed = inspectWorkflow(workflow({ on: '{ pull_request: { types: [opened, synchronize] } }' }), scripts);
   assert.deepEqual(typed.reasons, []);
   assert.equal(typed.uncertain, false);
 });
 
-test('unclear purpose, permissions, or coverage is left to the maintainer', () => {
+test('a workflow with access is refused, whatever its steps are', () => {
+  const inspect = (options, more = '') => inspectWorkflow(workflow(options) + more, scripts);
+  // A step can deploy in too many ways to read: `npm run ship`, `cp` on a server, or a command behind `&`.
   for (const options of [
     { top: 'permissions: write-all' },
     { job: 'permissions: { id-token: write }' },
+    { job: 'runs-on: [self-hosted, linux]' },
+    { job: 'runs-on: { labels: self-hosted }' },
+    { job: 'runs-on: "${{ matrix.os }}"\n    strategy: { matrix: { os: [ubuntu-latest, self-hosted] } }' },
+    { job: 'runs-on: "${{ matrix.on }}"\n    strategy: { matrix: { on: [ubuntu-latest, [self-hosted, linux]] } }' },
+    { job: 'runs-on: "${{ matrix.config.os }}"\n    strategy: { matrix: { config: [{ os: Self-Hosted }] } }' },
+    { step: 'env: { TOKEN: "${{ secrets.TOKEN }}" }' },
+    { step: 'env: { TOKEN: "${{ Secrets.TOKEN }}" }' },
+    { step: 'env: { TOKEN: "${{\\nsecrets.TOKEN }}" }' },
+    { step: "env: { TOKEN: \"${{ secrets['TOKEN'] }}\" }" },
+    { step: 'env: { ALL: "${{ toJSON(secrets) }}" }' },
+  ]) assert.equal(inspect(options).status, 'unsupported', JSON.stringify(options));
+  assert.equal(inspect({ step: 'name: Look for leaked secrets' }).status, 'candidate', 'a word in a name gives no access');
+  assert.equal(inspect({}, '  ship:\n    uses: ./.github/workflows/ship.yml\n    secrets: inherit\n').status, 'unsupported');
+  assert.match(inspect({ step: 'env: { TOKEN: "${{ secrets.TOKEN }}" }' }).reasons.join(), /^it uses repository secrets/);
+});
+
+test('unclear purpose, permissions, or coverage is left to the maintainer', () => {
+  for (const options of [
+    { job: 'runs-on: prod-runner' },
+    { job: 'runs-on: { group: prod }' },
+    { job: 'runs-on: ubuntu-prod' },
+    { job: 'runs-on: "${{ matrix.on }}"\n    strategy: { matrix: { on: [ubuntu-latest, { group: prod }] } }' },
+    { job: "env: { T: \"${{ github['token'] }}\" }" },
+    { run: 'npm test && git -c user.name=bot push' },
+    { run: 'npm run site' },
+    { job: 'env: { T: "${{ secrets.GITHUB_TOKEN }}" }' },
     { job: 'environment: production' },
     { job: "if: github.ref == 'refs/heads/main'" },
     { job: 'continue-on-error: true' },
     { step: 'continue-on-error: true' },
     { step: 'working-directory: sub' },
-    { step: 'env: { TOKEN: "${{ secrets.TOKEN }}" }' },
     { run: 'npm test || true' },
     { run: 'npm test && npm publish' },
     { on: '[push, workflow_call]' },
     { on: '[push, pull_request_target]' },
   ]) assert.equal(status(options), 'unclear', JSON.stringify(options));
+  // Without `permissions`, an action nobody here knows may write with the token of the workflow.
+  const beside = (more, options) => inspectWorkflow(workflow(options) + more, scripts);
+  const commits = '      - uses: acme/auto-commit@v1\n';
+  assert.match(beside(commits).reasons.join(), /^it uses `acme\/auto-commit@v1`, which this tool does not know, and its token may be allowed to write$/);
+  assert.equal(beside(commits, { job: 'permissions: { contents: read }' }).status, 'candidate');
+  assert.equal(beside(`  docs:\n    runs-on: ubuntu-latest\n    steps:\n${commits}`, { job: 'permissions: { contents: read }' }).status, 'unclear', 'the other job has an open token');
+  assert.equal(beside('  ship:\n    uses: acme/ci/.github/workflows/ship.yml@v1\n').status, 'unclear');
+  assert.equal(beside('  ship:\n    uses: ./.github/workflows/deploy.yml\n', { top: 'permissions: { contents: read }' }).status, 'unclear');
+  for (const uses of ['acme/setup-and-commit@v1', './.github/actions/prepare']) assert.equal(beside(`      - uses: ${uses}\n`).status, 'unclear', uses);
+  assert.equal(beside('      -\n      - uses: actions/setup-node@v6\n      - uses: actions/cache/save@v5\n      - uses: codecov/codecov-action@v5\n  empty:\n').status, 'candidate', 'an empty step or job says nothing');
+  for (const os of ['ubuntu-24.04-arm', 'windows-2025-vs2026', 'macos-15-intel', '"${{ matrix.os }}"\n    strategy: { matrix: { os: [ubuntu-latest, macos-latest], include: [{ node: 22 }] } }']) assert.equal(status({ job: `runs-on: ${os}` }), 'candidate', os);
   assert.equal(status({ on: '{ push: { tags: [v1] } }' }), 'unsupported');
   assert.equal(status({ on: 'schedule' }), 'unsupported');
   const filtered = inspectWorkflow(workflow({ on: '{ pull_request: { paths: [src] } }' }), scripts);

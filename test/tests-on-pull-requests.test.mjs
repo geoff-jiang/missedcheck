@@ -34,7 +34,7 @@ test('a workflow that also releases is never the one to extend', (t) => {
   const repo = without(t, { [workflow]: release });
   const { why, fill } = detect(repo);
   assert.match(why[1], /`\.github\/workflows\/check\.yml` runs the tests, but only after/);
-  assert.match(playbook.steps(fill)[0], /`teralyst patch --create --run test \| git apply`.*Do not add `pull_request` to `\.github\/workflows\/check\.yml`, because it also publishes/);
+  assert.match(playbook.steps(fill)[0], /`teralyst patch --create --run test \| git apply`.*Do not add `pull_request` to `\.github\/workflows\/check\.yml`: it grants write permissions; it appears to publish, deploy, or release\./);
   assert.match(playbook.undo(fill), /^Delete the workflow/);
   write(repo, workflow, `${testWorkflow.replace('push:', 'push:\n    branches: [main]')}      - uses: peaceiris/actions-gh-pages@v4\n`);
   commitAll(repo, 'Publish a page');
@@ -49,7 +49,7 @@ test('it does not apply when pull requests or every push run the tests, or when 
   const filtered = { '.github/workflows/a.yml': testWorkflow.replace('push:', 'pull_request:\n    paths: [src]') };
   assert.match(detect(without(t, filtered)).because, /on pull requests, except those its path filter skips$/);
   assert.match(detect(without(t, { ...filtered, [workflow]: testWorkflow.replace('push:', 'pull_request:') })).because, /`\.github\/workflows\/check\.yml` runs the tests on pull requests$/);
-  assert.match(detect(fixture(t)).because, /on every push.*A pull request from a fork is not/);
+  assert.match(detect(fixture(t)).because, /on every push.*A pull request from a fork is not\. `teralyst patch` adds that, or says why it will not/);
   assert.match(detect(without(t, { 'package.json': '{"scripts":{"test":"vitest --watch"}}' })).because, /no test script that runs once/);
   assert.match(detect(pullRequestFixture(t, undefined, { on: { pull_request: { branches: ['master'] } } })).unknown, /but not on those into `main`/, 'the branch was renamed');
 });

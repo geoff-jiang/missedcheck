@@ -21,7 +21,7 @@ export function testedBy({ workflows, required }) {
   if (found) return { tested: `${code(found.path)} runs the tests on pull requests${found.filtered ? ', except those its path filter skips' : ''}` };
   if (direct.length) return { unknown: `${code(direct[0].path)} runs the tests on pull requests, but not on those into ${code(branch)}, the default branch` };
   const pushed = testing.find(({ value }) => runsOnEveryBranch(eventMap(value.on)));
-  if (pushed) return { tested: `${code(pushed.path)} runs the tests on every push, so every branch of this repository is tested. A pull request from a fork is not, and ${code('teralyst patch')} adds that` };
+  if (pushed) return { tested: `${code(pushed.path)} runs the tests on every push, so every branch of this repository is tested. A pull request from a fork is not. ${code('teralyst patch')} adds that, or says why it will not and what to do instead` };
   const [blind] = unseen(workflows);
   if (blind) return { unknown: `part of the workflows cannot be read (${blind}), so it is not known whether pull requests run the tests` };
   const [other] = testing.flatMap(({ path, value }) => Object.entries(eventMap(value.on)).filter(mayCover).map(([event]) => ({ path, event })));
@@ -48,11 +48,12 @@ export default {
     if (outside.names.length) return { unknown: `no workflow runs the tests on pull requests, but checks from outside GitHub Actions ran on recent ones and may: ${outside.names.slice(0, 3).map(code).join(', ')}` };
     const config = facts.source.files.find((path) => otherCi.test(path));
     if (config && !outside.of) return { unknown: `${code(config)} sets up another CI system, and there is no merged pull request that shows whether it runs` };
-    // `teralyst patch` refuses a workflow that also releases, or asks about it. Here it is left alone.
+    // `teralyst patch` refuses a workflow that has secrets or a token that can write, and asks about one that also releases. Here both are left alone.
     const { workflows } = audit(facts.source.root, facts.source.revision);
-    const releases = ({ reasons }) => reasons.some((reason) => /^it (?:appears to publish|is a release)/.test(reason));
+    const releases = ({ status, reasons }) => status === 'unsupported' || reasons.some((reason) => reason.startsWith('it appears to publish'));
     const extend = ['candidate', 'unclear'].map((wanted) => workflows.find((each) => each.status === wanted && !releases(each))).find(Boolean)?.path;
-    const leave = !extend && workflows.some((each) => each.path === after && releases(each)) ? after : undefined;
+    const left = extend ? undefined : workflows.find((each) => each.path === after && releases(each));
+    const leave = left && `${code(left.path)}: ${left.reasons.join('; ')}`;
     return {
       applies: true,
       why: [
@@ -68,7 +69,7 @@ export default {
   steps({ extend, leave, script, manager }) {
     return [
       extend ? `Run ${code('teralyst patch | git apply')}. It adds ${code('pull_request')} to ${code(extend)}. If it prints a question instead of a patch, that needs a decision first.`
-        : `Run ${code(`teralyst patch --create --run ${shell(script)} | git apply`)}. It writes a workflow that installs with ${code(manager)}, runs ${code(script)} and can only read the code.${leave ? ` Do not add ${code('pull_request')} to ${code(leave)}, because it also publishes, deploys or releases.` : ''} If it prints a question instead of a patch, that needs a decision first.`,
+        : `Run ${code(`teralyst patch --create --run ${shell(script)} | git apply`)}. It writes a workflow that installs with ${code(manager)}, runs ${code(script)} and can only read the code.${leave ? ` Do not add ${code('pull_request')} to ${leave}.` : ''} If it prints a question instead of a patch, that needs a decision first.`,
       `Run ${code(`${manager} run ${script}`)} in a fresh clone first. The usual reasons a new workflow fails are a missing build step (add ${code('--before <command>')}), a file that exists only on one machine, and tests that expect one timezone.`,
       'Open it as a pull request of its own and see it pass. Say in it what it costs, from the last section here. On a project that is not yours, also say that GitHub holds the first run of a new contributor until a maintainer approves it, and link a run in your fork.',
       `Nothing makes a merge wait for the tests yet. ${code('require-checks')} is the next step.`,

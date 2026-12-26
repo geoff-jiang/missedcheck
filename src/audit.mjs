@@ -113,7 +113,7 @@ function choose({ workflows, patchCandidates }, requested) {
     if (!workflow) throw new Error(`${requested} is not a workflow at this revision`);
     if (workflow.status === 'present') return undefined;
     if (!['candidate', 'unclear', 'covered'].includes(workflow.status)) {
-      throw new Error(`${workflow.path} cannot be patched: ${workflow.reasons.join('; ') || 'no package test script was found in it'}`);
+      throw new Error(`${workflow.path} cannot be patched: ${workflow.reasons.join('; ') || 'no package test script was found in it'}\n"patch --create" writes a separate workflow for pull requests.`);
     }
     return workflow.path;
   }
@@ -126,19 +126,22 @@ function choose({ workflows, patchCandidates }, requested) {
     throw new NeedsChoice(`Choose a workflow with --workflow <path>:\n${open.map((path) => `  ${path}${why(path) ? `: ${why(path)}` : ''}`).join('\n')}`);
   }
   if (workflows.some(({ status }) => status === 'present')) return undefined;
-  throw new NeedsChoice('No push workflow running a package test script was found, so there is nothing to extend. If nothing tests pull requests, "patch --create" writes a new workflow.');
+  const refused = workflows.filter(({ status, tests }) => status === 'unsupported' && tests.length).map(({ path, reasons }) => `  ${path}: ${reasons.join('; ')}\n`).join('');
+  throw new NeedsChoice(`${refused ? `These workflows run the tests, but cannot be extended:\n${refused}` : 'No push workflow running a package test script was found, so there is nothing to extend. '}If nothing tests pull requests, "patch --create" writes a new workflow.`);
 }
 
 /**
  * @param {string} directory
  * @param {{ ref?: string, workflow?: string }} [options]
+ * @returns {{ patch: string, doubts?: string[] }} the doubts are what would have been asked, had the workflow not been named
  */
 export function createPatch(directory, { ref = 'HEAD', workflow } = {}) {
   const report = audit(directory, ref);
   const path = choose(report, workflow);
-  if (!path) return '';
+  if (!path) return { patch: '' };
   const before = openRevision(directory, report.revision).read(path);
-  return createTwoFilesPatch(`a/${path}`, `b/${path}`, before, addPullRequestTrigger(before), '', '', {
+  const patch = createTwoFilesPatch(`a/${path}`, `b/${path}`, before, addPullRequestTrigger(before), '', '', {
     headerOptions: FILE_HEADERS_ONLY,
   });
+  return { patch, doubts: report.workflows.find((each) => each.path === path).reasons };
 }

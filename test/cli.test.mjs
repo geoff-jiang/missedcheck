@@ -79,7 +79,22 @@ test('a test script no workflow runs needs an explicit choice, and the choice yi
   const undecided = cli(repo, 'patch');
   assert.equal(undecided.status, 2);
   assert.match(undecided.stderr, /test:integration/);
-  assert.match(cli(repo, 'patch', '--workflow', workflow).stdout, /^\+  pull_request:/m);
+  const named = cli(repo, 'patch', '--workflow', workflow);
+  assert.match(named.stdout, /^\+  pull_request:/m);
+  assert.match(named.stderr, /^Before you merge it, read this workflow:\n {2}- package\.json has test scripts no workflow runs: test:integration$/m, 'naming the file does not hide the question');
+});
+
+test('a workflow with secrets is refused, also when it is named', (t) => {
+  const repo = fixture(t);
+  write(repo, workflow, `${testWorkflow}      - run: terraform apply\n        env: { KEY: "\${{ secrets.KEY }}" }\n`);
+  git(repo, 'commit', '-qam', 'Apply the infrastructure');
+  const named = cli(repo, 'patch', '--workflow', workflow);
+  assert.deepEqual([named.status, named.stdout], [1, '']);
+  assert.match(named.stderr, /cannot be patched: it uses repository secrets.*\n"patch --create" writes a separate workflow/);
+  const plain = cli(repo, 'patch');
+  assert.deepEqual([plain.status, plain.stdout], [2, '']);
+  assert.match(plain.stderr, /run the tests, but cannot be extended:\n {2}\.github\/workflows\/check\.yml: it uses repository secrets.*\n.*"patch --create" writes a new workflow/);
+  assert.match(cli(repo, 'patch', '--create', '--no-other-tests').stdout, /^\+on: pull_request$/m);
 });
 
 test('a workflow path with a space still yields a patch Git accepts', (t) => {
